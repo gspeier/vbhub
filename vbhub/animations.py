@@ -9,12 +9,23 @@ are different: the hub sends a few complete frames in a row, then the real messa
   typewriter    the message is typed out in a few steps
   dissolve      the old message breaks up and the new one fills in, tile by tile
 
-A plugin asks for one with Message(animation="confetti"). They only run on the local
-connection: the cloud API takes one message every 15 seconds, so there it skips straight to the
-message.
+Which moments animate:
+  NFL       kickoff: slot machine    touchdown: fireworks    win: confetti
+  MLB       home run: fireworks      win: confetti
+  teams     goal / touchdown: fireworks                      win: confetti
+  releases, tours   a new album or new tour dates: slot machine
+  news      BBC top story: typewriter
+  aurora    northern lights now: dissolve      skywatch   tonight in the sky: dissolve
+  calendar  countdown milestones: confetti     occasions  birthday and holiday celebrations: confetti
+  smoker    the meat is ready: slot machine
+Everything else (the rotation, weather alerts, family posts) just flips in.
+
+They only run on the local connection: the cloud API takes one message every 15 seconds, so
+there it skips straight to the message.
 
   VBHUB_ANIMATIONS=true          false turns them all off
   VBHUB_ANIMATION_GAP=2.5        seconds between frames; split-flaps need a moment to settle
+  VBHUB_ANIMATE=news=off,smoker=confetti     change or turn off one plugin's animation
 """
 from __future__ import annotations
 
@@ -136,6 +147,44 @@ def gap() -> float:
         return max(0.0, float(Settings.opt("animation_gap", 2.5)))
     except (TypeError, ValueError):
         return 2.5
+
+
+# Moments whose plugin doesn't pick an animation itself: plugin -> (key prefix, animation).
+# A message matches when its key starts with the prefix, or (prefix None) when it carries effect
+# frames, which only celebrations do; so routine screens from the same plugin never animate.
+DEFAULTS = {
+    "news": ("news:", "typewriter"),          # BBC top story
+    "aurora": ("aurora:", "dissolve"),        # northern lights now
+    "skywatch": ("skywatch:", "dissolve"),    # tonight in the sky
+    "calendar": ("milestone:", "confetti"),   # countdown milestones
+    "occasions": (None, "confetti"),          # birthday and holiday celebrations
+    "smoker": (None, "slot_machine"),         # the meat is ready
+}
+
+
+def overrides() -> dict[str, str]:
+    out = {}
+    for part in str(Settings.opt("animate", "") or "").split(","):
+        name, _, anim = part.partition("=")
+        if name.strip() and anim.strip():
+            out[name.strip().lower()] = anim.strip().lower()
+    return out
+
+
+def choose(msg) -> str | None:
+    """The animation for a message: the plugin's own choice, or the default for that moment,
+    either one changed or turned off by VBHUB_ANIMATE."""
+    source = str(getattr(msg, "source", "") or "")
+    plugin = source.split(":", 1)[1] if source.startswith("plugin:") else ""
+    anim = getattr(msg, "animation", None)
+    if not anim and plugin in DEFAULTS:
+        prefix, default = DEFAULTS[plugin]
+        key = str(getattr(msg, "key", "") or "")
+        if (prefix and key.startswith(prefix)) or (prefix is None and getattr(msg, "frames", None)):
+            anim = default
+    if anim and plugin:
+        anim = overrides().get(plugin, anim)
+    return anim if anim in ANIMATIONS else None
 
 
 def frames_for(name: str | None, final: Grid, before: Grid | None = None, seed: int | None = None) -> list[Grid]:

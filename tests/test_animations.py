@@ -53,6 +53,22 @@ def test_off_switch_and_unknown_names(monkeypatch):
     assert animations.frames_for("confetti", FINAL) == []
 
 
+def test_default_moments_and_overrides(monkeypatch):
+    from vbhub.render import blank_grid
+    m = Message(grid=FINAL, key="news:abc", source="plugin:news")
+    assert animations.choose(m) == "typewriter"
+    assert animations.choose(Message(grid=FINAL, key="rotation", source="plugin:news")) is None
+    party = Message(grid=FINAL, source="plugin:occasions", frames=[(blank_grid(), None)])
+    assert animations.choose(party) == "confetti"
+    assert animations.choose(Message(grid=FINAL, source="plugin:occasions", key="alert:x")) is None
+    assert animations.choose(Message(grid=FINAL, source="plugin:nfl", animation="fireworks")) == "fireworks"
+    assert animations.choose(Message(grid=FINAL, source="api", animation="confetti")) == "confetti"
+    monkeypatch.setenv("VBHUB_ANIMATE", "news=off, nfl=confetti")
+    assert animations.choose(m) is None
+    assert animations.choose(Message(grid=FINAL, source="plugin:nfl", animation="fireworks")) == "confetti"
+    assert animations.choose(Message(grid=FINAL, source="plugin:nfl")) is None
+
+
 def _play(driver):
     async def go():
         s = Scheduler(driver, min_interval=0.01)

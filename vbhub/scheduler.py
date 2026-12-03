@@ -192,7 +192,8 @@ class Scheduler:
 
     async def _write(self, msg: Message) -> None:
         msg.attempts += 1
-        if self.current and msg.grid == self.current.grid and not msg.frames and not msg.animation:
+        animation = animations.choose(msg)
+        if self.current and msg.grid == self.current.grid and not msg.frames and not animation:
             # Same picture already on the board: adopt the new metadata, skip the flaps.
             msg.written_at = time.time()
             self.current = msg
@@ -200,7 +201,7 @@ class Scheduler:
         # Frames are extra writes: only on a connection that can take them quickly (not the cloud).
         animates = getattr(self.driver, "animates", True)
         before = self.current.grid if self.current else None
-        anim = animations.frames_for(msg.animation, msg.grid, before) if animates else []
+        anim = animations.frames_for(animation, msg.grid, before) if animates else []
         try:
             for frame_grid, frame_transition in (msg.frames if animates else []):
                 await self.driver.write(frame_grid, frame_transition)

@@ -259,9 +259,10 @@ class MLBPlugin(Plugin):
             return None
         prev = self.kv(f"game:{g.id}") or {"us": g.us_score, "opp": g.opp_score}
         self.kv_set(f"game:{g.id}", {"us": g.us_score, "opp": g.opp_score})
-        frames = []
+        frames, anim = [], None
         if g.us_score > int(prev.get("us", 0)):
             kind, batter = await self._scoring_play(g.id)
+            anim = "fireworks" if kind in ("home_run", "grand_slam") else None
             c = self.color
             if kind == "grand_slam":
                 frames = [(effects.solid(c), effects.transition("curtain")),
@@ -275,10 +276,11 @@ class MLBPlugin(Plugin):
         grid = live_grid(g, self.color)
         if self.live_mode == "hold":
             return Message(grid=grid, priority=95 if frames else 70, hold_seconds=self.live_interval * 4,
-                           hold_priority=60, frames=frames, frame_gap=self.frame_gap, ttl_seconds=self.live_interval * 2)
+                           hold_priority=60, frames=frames, frame_gap=self.frame_gap, ttl_seconds=self.live_interval * 2,
+                           animation=anim)
         if frames:   # rotate mode: only the moments interrupt
             return Message(grid=grid, priority=95, hold_seconds=45, hold_priority=20, frames=frames,
-                           frame_gap=self.frame_gap, ttl_seconds=120)
+                           frame_gap=self.frame_gap, ttl_seconds=120, animation=anim)
         return None
 
     def _final(self, g: MGame) -> Message | None:
@@ -292,7 +294,7 @@ class MLBPlugin(Plugin):
                       (effects.framed(self.win_call, c, "white"), effects.transition("wave")),
                       (effects.checker(c, "white"), effects.transition("diagonal"))]
             return Message(grid=grid, priority=PRIORITIES["high"], hold_seconds=1800, hold_priority=20,
-                           frames=frames, frame_gap=self.frame_gap)
+                           frames=frames, frame_gap=self.frame_gap, animation="confetti")
         return Message(grid=grid, priority=PRIORITIES["normal"], hold_seconds=900, hold_priority=20)
 
     # -- rotation --
