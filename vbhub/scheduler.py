@@ -18,6 +18,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from . import animations
 from .render import Grid, grid_to_text
 
 log = logging.getLogger("vbhub.scheduler")
@@ -56,6 +57,7 @@ class Message:
     transition: dict | None = None
     frames: list = field(default_factory=list)   # [(grid, transition | None), ...]
     frame_gap: float = 8.0
+    animation: str | None = None                 # see animations.py: slot_machine, confetti, ...
     # While held, block only messages below this priority (default: this message's priority).
     hold_priority: int | None = None
     bypass_quiet: bool = False
@@ -103,6 +105,9 @@ class Scheduler:
                 # Don't let a routine update erase a celebration that hasn't played yet.
                 if old.key == msg.key and old.frames and not msg.frames:
                     msg.frames, msg.frame_gap = old.frames, old.frame_gap
+                    msg.priority = max(msg.priority, old.priority)
+                if old.key == msg.key and old.animation and not msg.animation:
+                    msg.animation = old.animation
                     msg.priority = max(msg.priority, old.priority)
             self._pending = [m for m in self._pending if m.key != msg.key]
         self._pending.append(msg)
@@ -187,15 +192,22 @@ class Scheduler:
 
     async def _write(self, msg: Message) -> None:
         msg.attempts += 1
-        if self.current and msg.grid == self.current.grid and not msg.frames:
+        if self.current and msg.grid == self.current.grid and not msg.frames and not msg.animation:
             # Same picture already on the board: adopt the new metadata, skip the flaps.
             msg.written_at = time.time()
             self.current = msg
             return
+        # Frames are extra writes: only on a connection that can take them quickly (not the cloud).
+        animates = getattr(self.driver, "animates", True)
+        before = self.current.grid if self.current else None
+        anim = animations.frames_for(msg.animation, msg.grid, before) if animates else []
         try:
-            for frame_grid, frame_transition in msg.frames:
+            for frame_grid, frame_transition in (msg.frames if animates else []):
                 await self.driver.write(frame_grid, frame_transition)
                 await asyncio.sleep(msg.frame_gap)
+            for frame_grid in anim:
+                await self.driver.write(frame_grid, None)
+                await asyncio.sleep(animations.gap())
             await self.driver.write(msg.grid, msg.transition)
         except Exception as e:  # noqa: BLE001
             from .redact import redact

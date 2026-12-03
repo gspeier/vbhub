@@ -18,6 +18,7 @@ def _base(host: str) -> str:
 
 class LocalDriver:
     name = "local"
+    animates = True        # on the LAN: frames can follow each other quickly
 
     def __init__(self, host: str, api_key: str, timeout: float = 10.0):
         if not host or not api_key:

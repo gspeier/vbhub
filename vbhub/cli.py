@@ -71,6 +71,8 @@ def cmd_send(args):
         body["ttl_seconds"] = args.ttl
     if args.key:
         body["key"] = args.key
+    if args.animation:
+        body["animation"] = args.animation
     with _client(args) as c:
         r = c.post("/message", json=body)
     if r.status_code >= 400:
@@ -86,15 +88,22 @@ def cmd_preview(args):
     try:
         if "grid" in body:
             from .render import validate_grid
-            _show(validate_grid(body["grid"]))
+            grid, warnings = validate_grid(body["grid"]), []
         elif "lines" in body:
             r = render_lines(body["lines"], args.align, args.valign, strict=args.strict)
-            _show(r.grid, r.warnings)
+            grid, warnings = r.grid, r.warnings
         else:
             r = render_text(body["text"], args.align, args.valign, strict=args.strict)
-            _show(r.grid, r.warnings)
+            grid, warnings = r.grid, r.warnings
     except RenderError as e:
         sys.exit(f"error: {e}")
+    if args.animation:
+        from .animations import frames_for
+        for i, frame in enumerate(frames_for(args.animation, grid), 1):
+            print(f"frame {i}:")
+            _show(frame)
+        print("then:")
+    _show(grid, warnings)
 
 
 def _get(args, path, method="GET"):
@@ -216,6 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--align", choices=["left", "center", "right"], default="center")
         sp.add_argument("--valign", choices=["top", "middle", "bottom"], default="middle")
         sp.add_argument("--strict", action="store_true", help="fail instead of truncating")
+        sp.add_argument("--animation", choices=["slot_machine", "confetti", "fireworks", "typewriter", "dissolve"],
+                        help="play an animation first (local connection only)")
 
     s = sub.add_parser("send", help="send a message")
     content_args(s)

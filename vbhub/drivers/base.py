@@ -21,6 +21,7 @@ class FallbackDriver:
     def __init__(self, primary: Driver, fallback: Driver):
         self.primary, self.fallback = primary, fallback
         self.name = f"{primary.name}+{fallback.name}"
+        self.animates = getattr(primary, "animates", True)
 
     async def write(self, grid: Grid, transition: dict | None = None) -> None:
         try:

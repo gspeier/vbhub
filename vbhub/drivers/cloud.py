@@ -12,6 +12,7 @@ RW_URL = "https://rw.vestaboard.com/"
 
 class CloudDriver:
     name = "cloud"
+    animates = False       # one message per 15 seconds: no room for animation frames
 
     def __init__(self, rw_key: str, timeout: float = 15.0):
         if not rw_key:

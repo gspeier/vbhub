@@ -10,6 +10,7 @@ log = logging.getLogger("vbhub.virtual")
 
 class VirtualDriver:
     name = "virtual"
+    animates = True
 
     def __init__(self, echo: bool = True):
         self.grid: Grid = blank_grid()
