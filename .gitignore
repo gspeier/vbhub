@@ -1,0 +1,8 @@
+.env
+*.db
+backups/
+.venv/
+__pycache__/
+*.egg-info/
+family.json
+build/

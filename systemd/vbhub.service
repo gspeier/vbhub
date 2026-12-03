@@ -1,0 +1,29 @@
+[Unit]
+Description=vbhub - Vestaboard hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/opt/vbhub
+EnvironmentFile=/opt/vbhub/.env
+ExecStart=/opt/vbhub/.venv/bin/vbhub
+Restart=on-failure
+RestartSec=5
+# Sandboxing: the hub can only write its own folder and can't touch the rest of the system.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vbhub
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

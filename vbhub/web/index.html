@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#D7DAD3">
+<title>Vestaboard</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Board admin">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --wall: #D7DAD3;
+    --wall-deep: #C9CDC4;
+    --ink: #1E2320;
+    --ink-soft: #4A524D;
+    --green: #004C54;
+    --green-hover: #00636D;
+    --silver: #A5ACAF;
+    --signal: #B3261E;
+    --frame: #141516;
+    --tile: #222325;
+    --flap: #F2F2EE;
+    --ui: "Barlow", "Helvetica Neue", Arial, sans-serif;
+    --cond: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--wall); color: var(--ink);
+    font: 400 17px/1.5 var(--ui);
+    padding: max(16px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+  }
+  main { max-width: 1080px; margin: 0 auto; }
+  h2 { font: 600 1.25rem/1.2 var(--ui); color: var(--green); margin: 0 0 .75rem; }
+  p { margin: 0 0 .5rem; }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+  /* ---- the board ---- */
+  .board-wrap { position: relative; margin: 8px 0 14px; }
+  .board {
+    background: var(--frame); border-radius: 10px;
+    padding: 4.2% 3.4% 5.4%;
+    box-shadow: 0 1px 0 rgba(255,255,255,.35) inset, 0 18px 40px -18px rgba(20,21,22,.55);
+  }
+  .board.white { --frame: #EDEDE8; --tile: #F7F7F3; --flap: #1C1D1F; }
+  .tiles { display: grid; grid-template-columns: repeat(22, 1fr); gap: .55%; }
+  .t {
+    aspect-ratio: 1 / 1.32; background: var(--tile); border-radius: 2px; position: relative;
+    display: grid; place-items: center; overflow: hidden;
+    font: 700 clamp(9px, 2.6vw, 30px)/1 var(--cond); color: var(--flap);
+  }
+  .t::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0,0,0,.45); }
+  .board.white .t::after { background: rgba(0,0,0,.12); }
+  .board.draft { outline: 3px dashed var(--green); outline-offset: 5px; }
+  .draft-tag {
+    position: absolute; top: -12px; left: 14px; background: var(--green); color: #fff;
+    font: 600 .8rem/1 var(--ui); padding: 6px 10px; border-radius: 4px; display: none;
+  }
+  .board-wrap.is-draft .draft-tag { display: block; }
+  .status-line { color: var(--ink-soft); margin: 0 0 28px; }
+  .status-line strong { color: var(--ink); font-weight: 600; }
+
+  /* ---- layout ---- */
+  .cols { display: grid; gap: 36px; }
+  @media (min-width: 900px) { .cols { grid-template-columns: 1.15fr 1fr; gap: 48px; } }
+  section { margin-bottom: 36px; }
+
+  /* ---- composer ---- */
+  textarea {
+    width: 100%; min-height: 7.5em; resize: vertical; padding: 12px 14px;
+    border: 2px solid var(--ink); border-radius: 6px; background: #F4F5F2;
+    font: 600 1.35rem/1.25 var(--cond); letter-spacing: .04em; text-transform: uppercase;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin-top: 12px; }
+  label.field { display: grid; gap: 4px; font-size: .9rem; color: var(--ink-soft); }
+  select {
+    padding: 9px 10px; border: 1.5px solid var(--ink-soft); border-radius: 6px; background: #F4F5F2; min-width: 9.5em;
+  }
+  .seg { display: inline-flex; border: 1.5px solid var(--ink-soft); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: #F4F5F2; padding: 9px 13px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .btn {
+    border: 2px solid var(--green); background: transparent; color: var(--green);
+    padding: 9px 16px; border-radius: 6px; font-weight: 600; cursor: pointer;
+  }
+  .btn.primary { background: var(--green); color: #fff; }
+  .btn.primary:hover { background: var(--green-hover); border-color: var(--green-hover); }
+  .btn.small { padding: 5px 11px; font-size: .9rem; border-width: 1.5px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .note { font-size: .92rem; color: var(--ink-soft); margin-top: 8px; min-height: 1.4em; }
+  .note.warn { color: var(--signal); }
+
+  /* ---- lists ---- */
+  ul.list { list-style: none; margin: 0; padding: 0; }
+  ul.list li {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center;
+    padding: 10px 0; border-bottom: 1px solid var(--wall-deep);
+  }
+  ul.list li:last-child { border-bottom: 0; }
+  .what { font: 600 1.05rem/1.25 var(--cond); letter-spacing: .03em; }
+  .meta { font-size: .88rem; color: var(--ink-soft); grid-column: 1; }
+  .empty { color: var(--ink-soft); }
+  .plugin-name { font-weight: 600; }
+  .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+  .switch input { width: 20px; height: 20px; accent-color: var(--green); }
+  .problem { color: var(--signal); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green); margin-right: 6px; vertical-align: 1px; }
+  .dot.bad { background: var(--signal); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* ---- sign-in ---- */
+  #signin { display: none; background: #F4F5F2; border: 2px solid var(--ink); border-radius: 8px; padding: 16px; margin-bottom: 24px; }
+  #signin input { padding: 9px 10px; border: 1.5px solid var(--ink-soft); border-radius: 6px; min-width: 16em; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .t.flip { animation: flip .32s ease-out; }
+    @keyframes flip { 0% { transform: scaleY(.15); filter: brightness(1.6); } 100% { transform: none; } }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div id="signin" role="region" aria-label="Sign in">
+    <p>This hub needs its access token. You only have to enter it once on this device.</p>
+    <div class="row">
+      <label class="field">Access token <input id="token" type="password" autocomplete="current-password"></label>
+      <button class="btn primary" id="saveToken">Save token</button>
+    </div>
+  </div>
+
+  <div class="board-wrap" id="boardWrap">
+    <span class="draft-tag">Draft preview</span>
+    <div class="board" id="board" role="img" aria-label="Board">
+      <div class="tiles" id="tiles"></div>
+    </div>
+  </div>
+  <p class="status-line" id="statusLine">Connecting to the hub…</p>
+
+  <div class="cols">
+    <div>
+      <section aria-labelledby="h-write">
+        <h2 id="h-write">Write a message</h2>
+        <textarea id="text" placeholder="Dinner at 7" aria-describedby="composeNote"></textarea>
+        <div class="row">
+          <div class="seg" role="group" aria-label="Alignment">
+            <button data-align="left" aria-pressed="false">Left</button>
+            <button data-align="center" aria-pressed="true">Center</button>
+            <button data-align="right" aria-pressed="false">Right</button>
+          </div>
+          <label class="field">Keep it up for
+            <select id="hold">
+              <option value="600">10 minutes</option>
+              <option value="1800" selected>30 minutes</option>
+              <option value="3600">1 hour</option>
+              <option value="10800">3 hours</option>
+              <option value="0">Until something replaces it</option>
+            </select>
+          </label>
+          <label class="field">Importance
+            <select id="priority">
+              <option value="normal">Normal</option>
+              <option value="high" selected>High</option>
+              <option value="urgent">Urgent (shows during quiet hours)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button class="btn primary" id="send" disabled>Send to board</button>
+          <button class="btn" id="clearDraft" disabled>Clear</button>
+        </div>
+        <p class="note" id="composeNote">Color tiles: type {red}, {orange}, {yellow}, {green}, {blue}, {violet}, {white} or {black}.</p>
+      </section>
+
+      <section aria-labelledby="h-next">
+        <h2 id="h-next">Coming up</h2>
+        <div class="actions" style="margin-bottom:8px">
+          <button class="btn small" id="skip">Show the next screen</button>
+          <button class="btn small" id="release" hidden>Let the rotation take over</button>
+        </div>
+        <ul class="list" id="queue"></ul>
+      </section>
+
+    </div>
+
+    <div>
+      <section aria-labelledby="h-rotation">
+        <h2 id="h-rotation">What rotates</h2>
+        <p id="rotationLine" class="meta"></p>
+        <div class="actions" style="margin:6px 0 4px">
+          <button class="btn small" id="pause">Pause the rotation</button>
+        </div>
+        <ul class="list" id="plugins"></ul>
+      </section>
+
+      <section aria-labelledby="h-quiet">
+        <h2 id="h-quiet">Quiet hours</h2>
+        <p id="quietLine"></p>
+        <div class="actions">
+          <button class="btn small" id="quietNow">Go quiet now</button>
+          <button class="btn small" id="stayAwake">Stay awake tonight</button>
+          <button class="btn small" id="quietAuto" hidden>Back to the schedule</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="h-system">
+        <h2 id="h-system">System</h2>
+        <div id="system"></div>
+      </section>
+
+      <section aria-labelledby="h-history">
+        <h2 id="h-history">Recently shown</h2>
+        <ul class="list" id="history"></ul>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script src="/static/board.js"></script>
+<script src="/static/panel.js"></script>
+</body>
+</html>

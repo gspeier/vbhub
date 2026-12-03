@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vbhub"
+version = "0.5.0"
+description = "Single-owner hub for a Vestaboard: queue, priorities, plugins, REST API, CLI"
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "httpx>=0.27",
+  "python-dotenv>=1.0",
+  "icalendar>=5.0",
+  "recurring-ical-events>=2.0",
+  "tzdata>=2024.1",
+  "PyJWT[crypto]>=2.15.1",
+]
+
+[project.urls]
+Repository = "https://github.com/gspeier/vbhub"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pip-audit>=2.7", "bandit[toml]>=1.7"]
+
+[project.scripts]
+vbhub = "vbhub.main:run"
+vb = "vbhub.cli:main"
+vbhub-backup = "vbhub.backup:main"
+
+[tool.setuptools.packages.find]
+include = ["vbhub*"]
+
+[tool.setuptools.package-data]
+"vbhub.plugins" = ["data/*.json"]
+"vbhub.web" = ["*.html", "*.js", "*.png", "*.svg", "*.webmanifest"]
+
+[tool.bandit]
+# B104: the hub listens on all interfaces on purpose, so family phones on Wi-Fi can reach it.
+# Access is guarded by the token, the host allowlist, and Cloudflare Access for remote use.
+skips = ["B104"]

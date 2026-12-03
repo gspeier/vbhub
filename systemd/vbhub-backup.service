@@ -1,0 +1,12 @@
+[Unit]
+Description=vbhub nightly backup (and copy to Google Drive if configured)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+WorkingDirectory=/opt/vbhub
+# "+" runs this one step as root: it reads the Pi's own settings (tunnel, SSH keys, Wi-Fi, ...)
+ExecStartPre=+/opt/vbhub/scripts/collect-system.sh
+ExecStart=/opt/vbhub/.venv/bin/vbhub-backup

@@ -1,0 +1,230 @@
+{
+  "topics": {
+    "taylor": {
+      "label": "TAYLOR SWIFT",
+      "color": "violet"
+    },
+    "radiohead": {
+      "label": "RADIOHEAD",
+      "color": "red"
+    },
+    "eagles": {
+      "label": "EAGLES",
+      "color": "green"
+    },
+    "yankees": {
+      "label": "YANKEES",
+      "color": "blue"
+    },
+    "prince": {
+      "label": "PRINCE",
+      "color": "violet"
+    }
+  },
+  "facts": [
+    {
+      "topic": "taylor",
+      "text": "Taylor Swift was born on December 13, 1989 in Pennsylvania. 13 has been her lucky number ever since."
+    },
+    {
+      "topic": "taylor",
+      "text": "Taylor grew up on a Christmas tree farm in Pennsylvania and moved to Tennessee at 14 to chase country music."
+    },
+    {
+      "topic": "taylor",
+      "text": "The Eras Tour grossed over $2 billion, the highest-grossing concert tour of all time."
+    },
+    {
+      "topic": "taylor",
+      "text": "Taylor is the first artist to win the Grammy for Album of the Year four times."
+    },
+    {
+      "topic": "taylor",
+      "text": "Taylor's cats are named Meredith Grey, Olivia Benson and Benjamin Button."
+    },
+    {
+      "topic": "taylor",
+      "text": "Taylor re-recorded her early albums as Taylor's Version and bought back her masters in 2025."
+    },
+    {
+      "topic": "taylor",
+      "text": "The Eras Tour ran 149 shows on five continents between March 2023 and December 2024."
+    },
+    {
+      "topic": "radiohead",
+      "text": "Radiohead formed at Abingdon School near Oxford, originally under the name On a Friday."
+    },
+    {
+      "topic": "radiohead",
+      "text": "Radiohead took their name from the Talking Heads song Radio Head."
+    },
+    {
+      "topic": "radiohead",
+      "text": "The title OK Computer comes from a line in the Hitchhiker's Guide to the Galaxy radio series."
+    },
+    {
+      "topic": "radiohead",
+      "text": "Kid A and Amnesiac came out of the same recording sessions and were released eight months apart."
+    },
+    {
+      "topic": "radiohead",
+      "text": "In Rainbows was first released in 2007 as a download where fans chose their own price."
+    },
+    {
+      "topic": "radiohead",
+      "text": "The songs on A Moon Shaped Pool are sequenced in alphabetical order."
+    },
+    {
+      "topic": "radiohead",
+      "text": "True Love Waits was played live from 1995 but only got a studio version in 2016."
+    },
+    {
+      "topic": "radiohead",
+      "text": "Nigel Godrich has produced every Radiohead studio album since OK Computer."
+    },
+    {
+      "topic": "radiohead",
+      "text": "Jonny Greenwood scored There Will Be Blood and Phantom Thread for Paul Thomas Anderson."
+    },
+    {
+      "topic": "radiohead",
+      "text": "Radiohead were inducted into the Rock and Roll Hall of Fame in 2019."
+    },
+    {
+      "topic": "eagles",
+      "text": "The Eagles beat the Patriots 41-33 to win Super Bowl LII on February 4, 2018."
+    },
+    {
+      "topic": "eagles",
+      "text": "The Eagles beat the Chiefs 40-22 to win Super Bowl LIX in February 2025. Jalen Hurts was MVP."
+    },
+    {
+      "topic": "eagles",
+      "text": "In Super Bowl LII, QB Nick Foles caught a touchdown pass on the trick play known as the Philly Special."
+    },
+    {
+      "topic": "eagles",
+      "text": "In 1943 the Eagles and Steelers merged for one season during World War II as the Steagles."
+    },
+    {
+      "topic": "eagles",
+      "text": "Before the Super Bowl era, the Eagles won NFL championships in 1948, 1949 and 1960."
+    },
+    {
+      "topic": "eagles",
+      "text": "Saquon Barkley ran for 2,005 yards in 2024, his first season with the Eagles."
+    },
+    {
+      "topic": "eagles",
+      "text": "The Eagles have played their home games at Lincoln Financial Field since 2003."
+    },
+    {
+      "topic": "eagles",
+      "text": "Eagles legend Chuck Bednarik played center and linebacker. His nickname: Concrete Charlie."
+    },
+    {
+      "topic": "yankees",
+      "text": "The Yankees have won 27 World Series titles, the most of any MLB team."
+    },
+    {
+      "topic": "yankees",
+      "text": "The Yankees have retired every single-digit uniform number, 1 through 9."
+    },
+    {
+      "topic": "yankees",
+      "text": "Lou Gehrig gave his Luckiest Man speech at Yankee Stadium on July 4, 1939."
+    },
+    {
+      "topic": "yankees",
+      "text": "Joe DiMaggio hit safely in 56 straight games in 1941, a record that still stands."
+    },
+    {
+      "topic": "yankees",
+      "text": "Aaron Judge hit 62 home runs in 2022, setting the American League record."
+    },
+    {
+      "topic": "yankees",
+      "text": "Mariano Rivera became the first unanimous Hall of Fame inductee in 2019."
+    },
+    {
+      "topic": "yankees",
+      "text": "Derek Jeter finished with 3,465 hits, the most in Yankees history."
+    },
+    {
+      "topic": "yankees",
+      "text": "The current Yankee Stadium opened in 2009 across the street from the original."
+    },
+    {
+      "topic": "prince",
+      "text": "Prince Rogers Nelson was born June 7, 1958 in Minneapolis and made it his home base his whole life."
+    },
+    {
+      "topic": "prince",
+      "text": "He was named after his father's jazz trio, the Prince Rogers Trio."
+    },
+    {
+      "topic": "prince",
+      "text": "On his debut album For You, Prince is credited with playing all 27 instruments himself."
+    },
+    {
+      "topic": "prince",
+      "text": "Purple Rain spent 24 straight weeks at number one on the Billboard album chart in 1984 and 1985."
+    },
+    {
+      "topic": "prince",
+      "text": "Purple Rain won the Academy Award for Best Original Song Score in 1985."
+    },
+    {
+      "topic": "prince",
+      "text": "When Doves Cry has no bass line. Prince took it out of the mix at the last minute."
+    },
+    {
+      "topic": "prince",
+      "text": "Prince wrote Nothing Compares 2 U, which became a worldwide number one for Sinead O'Connor in 1990."
+    },
+    {
+      "topic": "prince",
+      "text": "Prince wrote Manic Monday for the Bangles under the pseudonym Christopher."
+    },
+    {
+      "topic": "prince",
+      "text": "In 1993 he changed his name to a symbol, so the press called him The Artist Formerly Known as Prince."
+    },
+    {
+      "topic": "prince",
+      "text": "At the 2007 Super Bowl halftime show in Miami, Prince played Purple Rain in an actual downpour."
+    },
+    {
+      "topic": "prince",
+      "text": "Paisley Park, his studio and home in Chanhassen, is now a museum you can tour."
+    },
+    {
+      "topic": "prince",
+      "text": "First Avenue, the Minneapolis club where much of Purple Rain was filmed, is still open today."
+    },
+    {
+      "topic": "prince",
+      "text": "Prince was inducted into the Rock and Roll Hall of Fame in 2004, his first year of eligibility."
+    },
+    {
+      "topic": "prince",
+      "text": "His solo on While My Guitar Gently Weeps at the 2004 Rock Hall induction is one of rock's most famous."
+    },
+    {
+      "topic": "prince",
+      "text": "Prince released 1999 in 1982. The song climbed the charts again as the real 1999 arrived."
+    },
+    {
+      "topic": "prince",
+      "text": "In 2017 Pantone created a purple shade in his honor called Love Symbol #2."
+    },
+    {
+      "topic": "prince",
+      "text": "The vault at Paisley Park holds thousands of songs Prince recorded but never released."
+    },
+    {
+      "topic": "prince",
+      "text": "Prince played basketball at Minneapolis Central High School despite his small size."
+    }
+  ]
+}

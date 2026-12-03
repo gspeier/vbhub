@@ -1,0 +1,17 @@
+{
+  "people": [
+    {"email": "you@example.com",      "name": "Dad",  "role": "admin",
+     "health": {"service_token": "<Cloudflare Client ID>.access", "key": "<openssl rand -hex 24>",
+                "goals": {"move": 600, "exercise": 30, "stand": 12}}},
+    {"email": "jordan@example.com", "name": "Mom",  "role": "admin",
+     "health": {"service_token": "<Cloudflare Client ID>.access", "key": "<openssl rand -hex 24>"}},
+    {"email": "kid1@example.com",     "name": "Alex", "color": "orange"},
+    {"email": "kid2@example.com",     "name": "Kid2", "color": "violet"}
+  ],
+  "limits": {
+    "hold_seconds": 600,
+    "max_per_hour": 4,
+    "min_gap_seconds": 120,
+    "blocked_words": []
+  }
+}
