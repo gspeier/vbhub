@@ -95,6 +95,12 @@ Pause someone with `"paused": true`. Edits apply without a restart.
 - **Effects**: animated transitions (Wave, Curtain, Diagonal; board firmware v4.0+, with
   automatic fallback) and short multi-frame sequences. A routine update never erases a
   celebration that hasn't played yet.
+- **Animations for the big moments only**: slot machine (kickoff, the smoker's "ready"),
+  fireworks (touchdowns, home runs), confetti (wins, birthdays, milestones), typewriter (BBC top
+  story) and dissolve (northern lights, tonight's sky). The hub sends a few frames about 2.5
+  seconds apart, then the message. Local connection only; the cloud API's one-message-per-15-seconds
+  limit means it skips straight to the message there. Try one: `vb send "HELLO" --animation confetti`,
+  or `vb preview "HELLO" --animation fireworks` to see the frames without the board.
 - Identical screens are never rewritten; failed writes retry.
 
 ## Rotation
@@ -358,6 +364,35 @@ travel days. A trip with no stops entered yet still gets its countdown. If the w
 traveling, this mostly entertains whoever is at the house, but the panel shows the board from
 anywhere you can reach the Pi.
 
+**teams** — any team ESPN covers: NHL, NBA, college football and basketball, soccer
+(`VBHUB_TEAMS=hockey/nhl:MIN:green,...`). Each team's screen has its record, standing, last result
+and next game; during a game it's the live score. A goal or touchdown interrupts with fireworks
+and a win with confetti (basketball only interrupts for the win). `VBHUB_TABLES=soccer/eng.1` adds
+league tables. **playoffs** — who's left and who plays when, only while a league is in its
+postseason; series sports show the series, and college football shows only the CFP games.
+
+**air** — the US AQI at home (Open-Meteo, no key). In the rotation from Moderate up, so clean-air
+days don't take a turn; interrupts once a day at Unhealthy (`VBHUB_AIR_ALERT`).
+**lake** — Lake Superior's surface temperature (NOAA GLERL's lake-wide average, year round) against
+normal for the date, with the week's change. **snowfall** — the snow season so far vs normal and
+last year, from the NWS daily climate report (`VBHUB_SNOW_STATION=MSP`), October through April.
+**quakes** — significant earthquakes worldwide this week (USGS); M7+ or a tsunami alert interrupts.
+**gas** — the week's average price for regular (EIA, free key), for the areas you list, with the
+change from last week.
+
+**releases** — new and announced albums, EPs and singles from `VBHUB_MUSIC_ARTISTS` (MusicBrainz,
+no key); a new announcement interrupts once. **tours** — each artist's upcoming shows anywhere
+Ticketmaster sells (North America, the UK and Ireland, most of Europe, Australia, New Zealand), and
+"TOUR NEWS" when new dates appear (free Ticketmaster key). **movies** — what's opening this week
+and what's popular in theaters (free TMDB key). **dadjoke** — the setup, then the punchline on the
+next screen (icanhazdadjoke, no key).
+
+**planes** — the nearest plane over the house: flight, route and altitude (OpenSky positions,
+adsbdb routes, no key); skipped when the sky is empty. **homeassistant** — a HOME screen of the
+entities you list, and an interrupt when one changes into a state you name
+(`VBHUB_HA_ALERTS=cover.garage_door=open:GARAGE IS OPEN`). **goodnews** and **science** — a
+headline from the Good News Network and from ScienceDaily, never the same one twice.
+
 ## Monitoring
 The hub checks the board every 5 minutes and tracks every source. After 3 failures in a row
 (`VBHUB_ALERT_AFTER_FAILURES`) it sends a phone alert, and another when it recovers.
@@ -426,7 +461,7 @@ Health numbers; step by step in **[docs/health.md](docs/health.md)**.
 ## API
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/message` · `/preview` | `{text \| lines \| grid, priority, hold_seconds, ttl_seconds, key, align, valign}` |
+| POST | `/message` · `/preview` | `{text \| lines \| grid, priority, hold_seconds, ttl_seconds, key, align, valign, animation}` |
 | POST | `/events/{plugin}` | push data (`health`, `smoker`) |
 | GET | `/status` · `/queue` · `/history` | board state |
 | DELETE | `/queue` · `/queue/{id}` | clear / cancel |

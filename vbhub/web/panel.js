@@ -9,7 +9,10 @@
   const NAMES = {weather:"Weather", calendar:"Today's calendar", countdown:"Countdowns", facts:"Fun facts",
     nfl:"Eagles", mlb:"Yankees", stocks:"Markets", smoker:"Smoker", trip:"Trip", health:"Activity rings", morning:"Morning summary", occasions:"Birthdays & holidays", birthdays:"Birthdays this month", birthdays_next:"Birthdays next month", forecast:"5-day forecast", news:"BBC News", skywatch:"Coming up in the sky", metronorth:"Metro-North",
     quote:"Quote of the day", onthisday:"On this day", nws:"Weather alerts", aurora:"Northern lights",
-    word:"Italian word of the day", trivia:"Trivia", sky:"Sun & moon", art:"Art"};
+    word:"Italian word of the day", trivia:"Trivia", sky:"Sun & moon", art:"Art",
+    teams:"Teams", playoffs:"Playoffs", air:"Air quality", lake:"Lake temperature", snowfall:"Snow season",
+    quakes:"Earthquakes", gas:"Gas prices", releases:"New music", tours:"Tour dates", movies:"Movies",
+    dadjoke:"Dad joke", planes:"Overhead now", homeassistant:"Home", goodnews:"Good news", science:"Science"};
 
   const $ = (id) => document.getElementById(id);
   let token = localStorage.getItem("vbhub-token") || "";
