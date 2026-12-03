@@ -84,6 +84,7 @@ class MessageIn(BaseModel):
     key: str | None = Field(default=None, max_length=60)
     source: str = Field(default="api", pattern=SOURCE_PATTERN)
     strict: bool = False
+    animation: Literal["slot_machine", "confetti", "fireworks", "typewriter", "dissolve"] | None = None
 
 
 class FamilyPostIn(BaseModel):
@@ -285,7 +286,8 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
             raise HTTPException(422, str(e)) from None
         hold = settings.default_hold if body.hold_seconds is None else body.hold_seconds
         msg = scheduler.submit(Message(grid=grid, priority=priority, hold_seconds=hold,
-                                       ttl_seconds=body.ttl_seconds, key=body.key, source=body.source))
+                                       ttl_seconds=body.ttl_seconds, key=body.key, source=body.source,
+                                       animation=body.animation))
         waiting = quiet.active() and not quiet.allows(msg)
         return {"id": msg.id, "position": scheduler.position(msg.id), "warnings": warnings,
                 "grid": grid, "preview": to_ascii(grid), "waiting_for_quiet_hours": waiting}

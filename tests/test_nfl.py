@@ -102,6 +102,7 @@ def test_full_game_day():
     p.game = event("401", KICK, "in", 0, 0, 1, "15:00", "In Progress")
     m = p.watch_now()
     assert "KICKOFF!" in grid_to_text(m.frames[0][0]) and p.next_sleep() == 30
+    assert m.animation == "slot_machine"
     p.game = event("401", KICK, "in", 0, 0, 1, "9:12", "In Progress",
                    sit={"possession": "21", "isRedZone": True, "downDistanceText": "1st & Goal at DAL 4"})
     m = p.watch_now()
@@ -109,6 +110,7 @@ def test_full_game_day():
     p.game = event("401", KICK, "in", 7, 0, 1, "8:40", "In Progress")
     m = p.watch_now()
     assert m.priority == 95 and "TOUCHDOWN!" in grid_to_text(m.frames[1][0])
+    assert m.animation == "fireworks"
     p.game = event("401", KICK, "in", 7, 3, 2, "2:00", "In Progress")
     assert p.watch_now().frames == []
     p.game = event("401", KICK, "in", 10, 3, 2, "0:04", "In Progress")
@@ -122,6 +124,7 @@ def test_full_game_day():
     m = p.watch_now()
     assert "FINAL" in txt(m) and "EAGLES WIN!" in txt(m) and m.priority == 90 and len(m.frames) == 3
     assert "E-A-G-L-E-S" in grid_to_text(m.frames[1][0])
+    assert m.animation == "confetti"
     assert p.watch_now() is None
 
 

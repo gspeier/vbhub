@@ -346,15 +346,20 @@ class NFLPlugin(Plugin):
         key = f"nfl:game:{g.id}"
         prev = self._kv(key)
         frames: list = []
+        anim = None
         if (prev is None and g.us_score + g.opp_score == 0 and g.period <= 1) or (prev and prev.get("state") == "pre"):
             frames = [(effects.framed(f"KICKOFF!\n{self.chant}", self.color, "white"), effects.transition("curtain"))]
+            anim = "slot_machine"
         elif prev:
-            frames = self._score_frames(g.us_score - int(prev.get("us", 0)), g.us_name)
+            gained = g.us_score - int(prev.get("us", 0))
+            frames = self._score_frames(gained, g.us_name)
+            anim = "fireworks" if gained >= 6 else None
         self._kvset(key, {"state": "in", "us": g.us_score, "opp": g.opp_score})
         return Message(grid=live_grid(g, self.color, self.show_clock),
                        priority=EFFECT_PRIORITY if frames else LIVE_PRIORITY,
                        hold_seconds=self.live_interval * 4, hold_priority=LIVE_HOLD_FLOOR,
-                       ttl_seconds=self.live_interval * 2, frames=frames, frame_gap=self.frame_gap)
+                       ttl_seconds=self.live_interval * 2, frames=frames, frame_gap=self.frame_gap,
+                       animation=anim)
 
     def _final(self, g: Game) -> Message | None:
         key = f"nfl:final:{g.id}"
@@ -371,7 +376,8 @@ class NFLPlugin(Plugin):
                 (effects.checker(self.color, "white"), effects.transition("diagonal")),
             ]
             return Message(grid=grid, priority=PRIORITIES["high"], hold_seconds=3600, hold_priority=20,
-                           frames=frames, frame_gap=self.frame_gap, transition=effects.transition("wave"))
+                           frames=frames, frame_gap=self.frame_gap, transition=effects.transition("wave"),
+                           animation="confetti")
         return Message(grid=grid, priority=PRIORITIES["normal"], hold_seconds=1800, hold_priority=20)
 
     def _gameday_alert(self, g: Game, now: dt.datetime, mins: float) -> Message | None:
