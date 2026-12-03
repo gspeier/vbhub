@@ -17,10 +17,31 @@ fi
 as_user .venv/bin/vbhub-backup >/dev/null && echo "backup done"
 PREV="$(git rev-parse HEAD)"
 as_user git config core.fileMode false          # pushes made through GitHub's API can drop the +x flag
-as_user git pull --ff-only
-chmod +x scripts/*.sh                            # ...so restore it on the Pi after every pull
-NEW="$(git rev-parse HEAD)"
-if [ "$PREV" = "$NEW" ]; then echo "Already up to date."; exit 0; fi
+
+# Look before installing: list what's new, refuse commits from anyone not trusted, and (when run
+# by hand) ask first. VBHUB_UPDATE_TRUST in .env lists the author emails you accept.
+as_user git fetch -q
+INCOMING="$(as_user git log --reverse --format='  %h %ad %an <%ae>: %s' --date=short HEAD..@{u})"
+if [ -z "$INCOMING" ]; then echo "Already up to date."; exit 0; fi
+echo "New commits:"; echo "$INCOMING"
+TRUST="$(grep -E '^VBHUB_UPDATE_TRUST=' .env 2>/dev/null | cut -d= -f2- | tr -d ' ')"
+if [ -n "$TRUST" ]; then
+  STRANGERS="$(as_user git log --format='%ae' HEAD..@{u} | sort -u | while read -r e; do
+    case ",$TRUST," in *",$e,"*) ;; *) echo "$e" ;; esac; done)"
+  if [ -n "$STRANGERS" ]; then
+    echo "Stopping: these commits come from someone not in VBHUB_UPDATE_TRUST: $STRANGERS" >&2
+    echo "Nothing was installed. Look at them on GitHub before deciding." >&2
+    exit 1
+  fi
+else
+  echo "(Set VBHUB_UPDATE_TRUST in .env to refuse commits from anyone else.)"
+fi
+if [ -t 0 ]; then
+  read -r -p "Install these? [y/N] " ok
+  case "$ok" in [Yy]*) ;; *) echo "Not updated."; exit 0 ;; esac
+fi
+as_user git merge -q --ff-only @{u}              # exactly the commits listed above
+chmod +x scripts/*.sh                            # API pushes can drop the +x flag: put it back
 
 as_user .venv/bin/pip install -q .
 for unit in vbhub.service vbhub-backup.service vbhub-backup.timer; do  # services can change between versions
