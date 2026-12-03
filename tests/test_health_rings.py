@@ -134,3 +134,6 @@ def test_parsing_helpers():
     rows = rings_rows([{"name": "AVERYLONGNAME", "goals": {"move": 1, "exercise": 1, "stand": 1},
                         "move": 1, "exercise": None, "stand": 0, "workout": None}])
     assert all(len(r.replace("{red}", "R").replace("{green}", "G").replace("{blue}", "B")) <= 22 for r in rows)
+    one = rings_rows([{"name": "DOOD", "goals": {"move": 500, "exercise": 30, "stand": 12},
+                       "move": 1178, "exercise": 97, "stand": 9, "workout": None}])
+    assert one[3] == "        CALS MINS  HRS" and len(one) == 4      # units under the numbers

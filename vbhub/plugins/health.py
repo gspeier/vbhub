@@ -102,6 +102,9 @@ def compose(person: str, minutes: float, wtype: str, streak: int, cheer: str) ->
     return [confetti_row(0)] + content[:4] + [confetti_row(3)]
 
 
+UNITS = ("CALS", "MINS", "HRS")
+
+
 def bar(value, goal: float, color: str) -> str:
     if value is None:
         return " " * BAR
@@ -119,6 +122,10 @@ def rings_rows(people: list[dict]) -> list[str]:
         if with_numbers:
             nums = ["" if p.get(k) is None else str(min(9999, round(p[k]))) for k, _ in RINGS]
             rows.append(" " * NAME_COLS + " ".join(n.rjust(BAR) for n in nums))
+    units = " " * NAME_COLS + " ".join(u.rjust(BAR) for u in UNITS)
+    workouts = sum(1 for p in people if p.get("workout"))
+    if with_numbers and len(rows) + min(workouts, 6 - len(rows)) < 6:
+        rows.append(units)                             # once, under the last numbers; a workout line wins the room
     for p in people:
         w = p.get("workout")
         if len(rows) >= 6 or not w:
