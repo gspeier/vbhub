@@ -54,7 +54,7 @@ class FakeFlights(FlightsPlugin):
         return {"AMS": cal([("2026-12-10", 900), ("2026-12-18", 3300)]),        # Dec 10 is too soon
                 "OGG": cal([("2026-12-19", 1900)]),
                 "HNL": cal([("2026-12-20", 1800)]),
-                "LHR": cal([("2027-01-05", 2500)])}[code]                     # too far out
+                "LHR": cal([("2027-02-05", 2500)])}[code]                     # too far out
 
 
 def at_nine(monkeypatch):
@@ -90,13 +90,14 @@ def test_check_keeps_only_delta_one(monkeypatch):
     assert asyncio.run(p.watch()) is None
     first = [c for c in p.calls if c["engine"] == "google_flights_calendar"][0]
     assert first["travel_class"] == 3 and first["include_airlines"] == "DL"
-    assert first["date_range_start"] == "2026-12-17" and first["date_range_end"] == "2026-12-31"
+    assert first["date_range_start"] == "2026-12-17" and first["date_range_end"] == "2027-01-28"
     rows = p.kv("checked")["rows"]
     assert [(r["name"], r["price"]) for r in rows] == [("MAUI", 2890), ("AMSTERDAM", 3300)]   # Honolulu: First only
     listing = to_ascii(asyncio.run(p.build()))
     assert "DELTA ONE" in listing and listing.index("MAUI") < listing.index("AMSTERDAM")
     assert "DEC 19" in listing and "$2890" in listing and "HONOLULU" not in listing
-    detail = grid_to_text(asyncio.run(p.build()))
+    detail = grid_to_text(p.follow_up())                           # the best deal right after the list
+    assert p.follow_up() is None
     assert "BEST DELTA ONE DEAL" in detail and "MSP-OGG" in detail
     assert "NONSTOP" not in detail and "MAUI" not in detail                 # the route says it all
     assert "DEC 19 - DEC 26" in detail and "$2,890 ROUND TRIP" in detail
@@ -141,3 +142,27 @@ def test_screens_fit_and_page():
     assert "MSP-AMS" in grid_to_text(detail_grid("DELTA ONE", r))
     r["detail"] = {"route": ["MSP", "BOS", "LIS"], "stops": 1, "price": 3513, "level": "low"}
     assert grid_to_text(detail_grid("DELTA ONE", r)).split(" | ")[1] == "MSP-BOS-LIS"
+
+
+def test_rotation_plays_every_page_then_the_deal_back_to_back(monkeypatch):
+    from vbhub.rotation import Rotator
+
+    class Sched:
+        def __init__(self):
+            self.sent, self.current = [], None
+
+        def submit(self, m):
+            self.sent.append(m)
+            return m
+    p = FakeFlights(monkeypatch, ",".join(f"X{i}:CITY{i}" for i in range(7)))
+    p.kv_set("checked", {"day": "2026-12-03", "rows": [
+        {"code": f"X{i}", "name": f"CITY{i}", "origin": "MSP", "outbound": "2026-12-20", "return": "2026-12-27",
+         "price": 3000 + i} for i in range(7)]})
+    s = Sched()
+    r = Rotator(Settings(plugins=["flights"]), s, {"flights": p})
+    r.config = {"blocks": [], "default": ["flights"]}
+    for _ in range(4):
+        asyncio.run(r.step())
+    shown = [grid_to_text(m.grid) for m in s.sent]
+    assert "DELTA ONE 1/2" in shown[0] and "DELTA ONE 2/2" in shown[1] and "BEST DELTA ONE DEAL" in shown[2]
+    assert "DELTA ONE 1/2" in shown[3]                              # then the set starts over next turn

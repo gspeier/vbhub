@@ -1,4 +1,4 @@
-"""Delta One fares 2 to 4 weeks out, from Google Flights via SerpApi: Europe and Hawaii from
+"""Delta One fares 2 to 8 weeks out, from Google Flights via SerpApi: Europe and Hawaii from
 Minneapolis by default, only itineraries whose long flights are real Delta One (lie-flat).
 
   {red} DELTA ONE 1/2  7 NTS        {red} BEST DELTA ONE DEAL
@@ -9,11 +9,14 @@ Minneapolis by default, only itineraries whose long flights are real Delta One (
   LONDON    DEC 22 $4210
 
 How it works, per city: a calendar search finds the cheapest Delta business-class round trip
-leaving 14 to 28 days out; then a flight search for those dates checks the actual flights and
+leaving 14 to 56 days out; then a flight search for those dates checks the actual flights and
 keeps the cheapest itinerary where every flight longer than three hours is Delta One: operated by
 Delta with a lie-flat seat (or on a Delta widebody, where the front cabin is Delta One). Google's
 "business" also includes Delta's domestic First recliners, which most Hawaii flights have; those
-are left out. Cities with no Delta One itinerary that week don't appear.
+are left out. Cities with no Delta One itinerary in that window don't appear.
+
+On the board: page 1 of the list, then the other pages and the best deal right after it, one
+screen per rotation turn, so the whole set plays together.
 
 Two searches per city per check. The hub works out how often it can check without going over
 your SerpApi plan (250 searches a month free): nine cities is every three days.
@@ -26,7 +29,7 @@ your SerpApi plan (250 searches a month free): nine cities is every three days.
   VBHUB_FLIGHTS_DELTA_ONE=long          long: every flight over 3 hours is Delta One (a short hop to a
                                         hub in First is fine); all: every flight, so mostly nonstops
   VBHUB_FLIGHTS_NIGHTS=7
-  VBHUB_FLIGHTS_DAYS=14-28              how far out the departure can be
+  VBHUB_FLIGHTS_DAYS=14-56              how far out the departure can be, in days
   VBHUB_FLIGHTS_ALERT_UNDER=0           interrupt once when a city drops below this price (0 = off)
 """
 from __future__ import annotations
@@ -141,12 +144,12 @@ class FlightsPlugin(Plugin):
         self.rule = "all" if str(o("flights_delta_one", "long")).lower() == "all" else "long"
         self.label = "DELTA ONE"
         self.nights = int(o("flights_nights", 7))
-        lo, _, hi = str(o("flights_days", "14-28")).partition("-")
+        lo, _, hi = str(o("flights_days", "14-56")).partition("-")
         self.days = (int(lo), int(hi or lo))
         self.alert_under = float(o("flights_alert_under", 0))
         monthly = max(30, int(o("serpapi_monthly", 250)) - 10)          # keep a little in reserve
         self.every = max(1, math.ceil(2 * len(self.places) * 30 / monthly))   # days between checks
-        self._i = 0
+        self._next: list = []             # the rest of the set, handed to the rotation one at a time
 
     def _today(self) -> dt.date:
         return dt.datetime.now(self.settings.zone).date()
@@ -212,6 +215,10 @@ class FlightsPlugin(Plugin):
                                ttl_seconds=6 * 3600, key=f"flights:{r['code']}")
         return None
 
+    def follow_up(self):
+        """The next screen of the set (page 2, ..., then the best deal); the rotation shows it next."""
+        return self._next.pop(0) if self._next else None
+
     async def build(self):
         if not self.key:
             raise ValueError("set VBHUB_SERPAPI_KEY (free at serpapi.com)")
@@ -219,9 +226,7 @@ class FlightsPlugin(Plugin):
         if not rows:
             return None                                   # the first check runs from watch()
         pages = [rows[i:i + PER_PAGE] for i in range(0, len(rows), PER_PAGE)]
-        screens = [("list", n) for n in range(len(pages))] + [("detail", 0)]
-        kind, n = screens[self._i % len(screens)]
-        self._i += 1
-        if kind == "detail":
-            return detail_grid(self.label, rows[0])
-        return list_grid(self.label, self.nights, pages[n], n + 1, len(pages))
+        screens = [list_grid(self.label, self.nights, p, n + 1, len(pages)) for n, p in enumerate(pages)]
+        screens.append(detail_grid(self.label, rows[0]))
+        self._next = screens[1:]
+        return screens[0]

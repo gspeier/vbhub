@@ -132,7 +132,8 @@ class Rotator:
         return floor > PRIORITIES["low"]
 
     def _take_follow_up(self, name: str) -> None:
-        """A plugin can ask for one more screen right after its own (art: the painting's caption)."""
+        """A plugin can ask for another screen right after its own (art: the painting's caption;
+        flights: its next page). Asked again after each one, so a plugin can chain several."""
         follow = getattr(self.plugins[name], "follow_up", None)
         out = follow() if callable(follow) else None
         self._follow = (name, out) if out is not None else None
@@ -148,6 +149,8 @@ class Rotator:
             msg.key = "rotation"
             self.scheduler.submit(msg)
             self.last_shown = name
+            if name in self.plugins:
+                self._take_follow_up(name)               # a set of screens (flights' pages) keeps going
             return name
         if not names:
             return None
