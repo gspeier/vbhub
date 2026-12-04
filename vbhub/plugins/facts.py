@@ -7,15 +7,9 @@ A fact must fit in 5 rows of 22 (about 100 characters); longer ones are skipped 
 New facts every day: each morning the hub picks fresh ones out of Wikipedia articles about each
 topic (see wikifacts.py). Those come first; every third fact is one of the hand-picked ones in the
 JSON file, so favorites still turn up. A fresh fact is never shown twice.
-
-Config:
-  VBHUB_FACTS_FILE     path to your facts.json (default ./facts.json if present, else the bundled starter set)
-  VBHUB_FACTS_TOPICS   optional comma-separated subset of topics
-  VBHUB_FACTS_WIKI     false = only the hand-picked facts
 """
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import json
 import logging
@@ -23,6 +17,7 @@ import random
 import time
 from pathlib import Path
 
+from ..options import Opt
 from ..render import RenderError, render_lines, render_text
 from . import wikifacts
 from .base import Plugin
@@ -59,31 +54,32 @@ def load_facts(path: Path, only_topics: set[str] | None = None) -> tuple[dict, l
 
 class FactsPlugin(Plugin):
     name = "facts"
+    title = "Fun facts"
+    about = "Facts about favorite things: fresh ones from Wikipedia daily, and yours from facts.json"
+    options = [
+        Opt("facts_file", "", "Your facts.json (default ./facts.json if present, else the bundled starter set); "
+            "copy vbhub/plugins/data/facts.json to start", advanced=True),
+        Opt("facts_topics", [], "Only these topics, comma-separated (blank = all)"),
+        Opt("facts_wiki", True, "false = only the hand-picked facts, nothing fresh from Wikipedia"),
+    ]
 
     def _path(self) -> Path:
-        p = self.settings.opt("facts_file")
+        p = self.get("facts_file")
         if p:
             return Path(p)
         return Path("facts.json") if Path("facts.json").exists() else BUNDLED
 
     _retry_at = 0.0
 
-    def _kv(self, key, default):
-        return self.store.kv_get(f"facts:{key}", default) if self.store else default
-
-    def _kv_set(self, key, value) -> None:
-        if self.store:
-            self.store.kv_set(f"facts:{key}", value)
-
     async def fresh_facts(self, topics: dict, only: set[str] | None) -> list[dict]:
         """Today's facts from Wikipedia, gathered once a day."""
-        if not self.settings.opt_bool("facts_wiki", True):
+        if not self.get("facts_wiki"):
             return []
-        today = dt.datetime.now(self.settings.zone).date().isoformat()
-        saved = self._kv("fresh", {})
+        today = self.today().isoformat()
+        saved = self.kv("fresh", {})
         if saved.get("day") == today or time.time() < self._retry_at:
             return saved.get("facts", [])
-        recent = self._kv("articles", [])
+        recent = self.kv("articles", [])
         rng = random.Random()                     # nosec B311: picks articles, nothing secret
         found, read = [], []
         for topic, meta in topics.items():
@@ -101,30 +97,27 @@ class FactsPlugin(Plugin):
             self._retry_at = time.time() + 3600   # Wikipedia unreachable: try again in an hour
             return saved.get("facts", [])
         random.shuffle(found)
-        self._kv_set("fresh", {"day": today, "facts": found})
-        self._kv_set("articles", (recent + read)[-30:])
+        self.kv_set("fresh", {"day": today, "facts": found})
+        self.kv_set("articles", (recent + read)[-30:])
         return found
 
     async def build(self):
-        only = {t.strip() for t in str(self.settings.opt("facts_topics", "")).split(",") if t.strip()} or None
+        only = set(self.get("facts_topics")) or None
         topics, facts = load_facts(self._path(), only)
-        k = self._i
-        self._i += 1
-        if k % 3 != 2 or not facts:                # two fresh facts, then a hand-picked one
-            shown = self._kv("shown", [])
+        if self.next_turn() % 3 != 2 or not facts:  # two fresh facts, then a hand-picked one
+            shown = self.kv("shown", [])
             for f in await self.fresh_facts(topics, only):
                 fid = fact_id(f)
                 if fid not in shown:
-                    self._kv_set("shown", (shown + [fid])[-1000:])
+                    self.kv_set("shown", (shown + [fid])[-1000:])
                     return fact_grid(f, topics)
         if not facts:
             return None
         by_id = {fact_id(f): f for f in facts}
-        bag = [i for i in (self.store.kv_get("facts:bag", []) if self.store else []) if i in by_id]
+        bag = [i for i in self.kv("bag", []) if i in by_id]
         if not bag:
             bag = list(by_id)
             random.shuffle(bag)
         pick = bag.pop(0)
-        if self.store:
-            self.store.kv_set("facts:bag", bag)
+        self.kv_set("bag", bag)
         return fact_grid(by_id[pick], topics)

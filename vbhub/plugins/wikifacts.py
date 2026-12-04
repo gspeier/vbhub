@@ -16,7 +16,6 @@ import re
 from ..render import render_text
 
 API = "https://en.wikipedia.org/w/api.php"
-HEADERS = {"User-Agent": "vbhub/1.0 (personal Vestaboard hub; https://github.com/gspeier/vbhub)"}
 
 ARTICLES = {
     "radiohead": ["Radiohead", "Pablo Honey", "The Bends", "OK Computer", "Kid A", "Amnesiac (album)",
@@ -104,6 +103,6 @@ def pick_articles(topic: str, wiki: list[str] | None, recent: list[str], k: int,
 async def article_text(plugin, title: str) -> str:
     params = {"action": "query", "prop": "extracts", "explaintext": "1", "redirects": "1",
               "format": "json", "formatversion": "2", "titles": title}
-    data = await plugin.fetch_json(API, params, ttl=86400, headers=HEADERS)
+    data = await plugin.fetch_json(API, params, ttl=86400)
     pages = (data.get("query") or {}).get("pages") or []
     return (pages[0].get("extract") or "") if pages else ""

@@ -7,17 +7,17 @@
   NYY-BOS  NYY LEADS 2-1      <- series sports show the series
 
 Leagues not in their playoffs are skipped, so this costs nothing the rest of the year. College
-football shows the College Football Playoff games only, not every bowl.
-
-  VBHUB_PLAYOFFS=football/nfl,baseball/mlb,hockey/nhl,basketball/nba,football/college-football
+football shows the College Football Playoff games only, not every bowl. A league with more games
+than fit shows its pages back to back.
 """
 from __future__ import annotations
 
 import logging
 
+from ..fmt import clock as fmt_time, parse_time
+from ..options import Opt
 from ..render import lr, render_lines
-from .base import Plugin
-from .nfl import fmt_time, parse_time
+from .base import Plugin, Screens
 from .teams import SITE, _score
 
 log = logging.getLogger("vbhub.playoffs")
@@ -81,15 +81,17 @@ def playoff_rows(data: dict, league: str, tz) -> list[str]:
 
 class PlayoffsPlugin(Plugin):
     name = "playoffs"
+    title = "Playoffs"
+    about = "Playoff screens, shown only while each league is in its postseason"
+    options = [Opt("playoffs", ["football/nfl", "baseball/mlb", "hockey/nhl", "basketball/nba",
+                                "football/college-football"], "Leagues to follow, as ESPN paths")]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        spec = str(self.settings.opt("playoffs", "football/nfl,baseball/mlb,hockey/nhl,basketball/nba,"
-                                                  "football/college-football"))
-        self.leagues = [x.strip().lower() for x in spec.split(",") if x.strip()]
-        self._i = 0
+        self.leagues = [x.lower() for x in self.get("playoffs")]
 
-    async def screens(self) -> list:
+    async def screens(self) -> list[list]:
+        """Each league in its postseason: its pages."""
         out = []
         for lg in self.leagues:
             params = {"groups": "80"} if lg == "football/college-football" else None
@@ -103,15 +105,17 @@ class PlayoffsPlugin(Plugin):
             rows = playoff_rows(data, lg, self.settings.zone)
             title = TITLES.get(lg, lg.split("/")[-1].upper() + " PLAYOFFS")
             pages = [rows[i:i + PER_PAGE] for i in range(0, len(rows), PER_PAGE)]
+            league = []
             for n, page in enumerate(pages, 1):
                 head = f"{{{COLORS.get(lg, 'violet')}}} {title}" + (f" {n}/{len(pages)}" if len(pages) > 1 else "")
-                out.append(render_lines([head] + page, align="left").grid)
+                league.append(render_lines([head] + page, align="left").grid)
+            if league:
+                out.append(league)
         return out
 
     async def build(self):
-        screens = await self.screens()
-        if not screens:
+        leagues = await self.screens()
+        if not leagues:
             return None
-        k = self._i % len(screens)
-        self._i += 1
-        return screens[k]
+        pages = leagues[self.next_turn() % len(leagues)]
+        return Screens(*pages) if len(pages) > 1 else pages[0]           # a league's pages back to back
