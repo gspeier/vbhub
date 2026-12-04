@@ -21,8 +21,6 @@ Where each comes from:
 On the evening of a good meteor shower, a visible eclipse, or an asteroid passing inside the
 Moon's distance, the board says so once at 7 PM (VBHUB_SKYWATCH_ALERT_HOUR; VBHUB_SKYWATCH_ALERTS=false
 turns this off).
-
-  VBHUB_SKYWATCH_DAYS=45     how far ahead to look
 """
 from __future__ import annotations
 
@@ -31,6 +29,8 @@ import logging
 import math
 import re
 
+from ..fmt import MONTHS, clock_long as clock
+from ..options import Opt
 from ..render import render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -41,7 +41,6 @@ log = logging.getLogger("vbhub.skywatch")
 CAD_URL = "https://ssd-api.jpl.nasa.gov/cad.api"
 AU_PER_LD = 0.00256955529      # the Moon's mean distance, in astronomical units
 KM_PER_AU = 149_597_870.7
-MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 # (name, month, night-of day, best hourly rate under dark skies, tip)
 SHOWERS = [
@@ -110,10 +109,6 @@ def short_day(d: dt.date) -> str:
 
 def moon_quality(lit: float) -> str:
     return "DARK SKY: GOOD VIEWING" if lit < 0.3 else "SOME MOONLIGHT" if lit < 0.7 else "BRIGHT MOON: FEWER"
-
-
-def clock(t: dt.datetime) -> str:
-    return f"{t.hour % 12 or 12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
 
 
 def size_m(h: float, diameter_km=None) -> int:
@@ -222,14 +217,14 @@ def detail_grid(e: dict):
 
 class SkywatchPlugin(Plugin):
     name = "skywatch"
+    title = "Coming up in the sky"
+    about = "Coming up in the sky: meteor showers, full moons, eclipses, planets, close asteroids (NASA JPL, no key)"
+    options = [
+        Opt("skywatch_days", 45, "How far ahead to look, in days", low=1),
+        Opt("skywatch_alerts", True, "Say so on the evening of a good shower, a visible eclipse or a close asteroid"),
+        Opt("skywatch_alert_hour", 19, "When that evening alert goes up (24-hour clock)", low=0, high=22),
+    ]
     default_interval = 600
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self._i = 0
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
 
     async def asteroids(self, start: dt.date, end: dt.date) -> list[dict]:
         params = {"date-min": start.isoformat(), "date-max": end.isoformat(), "dist-max": "5LD",
@@ -242,25 +237,24 @@ class SkywatchPlugin(Plugin):
         return [asteroid_event(a) for a in parse_cad(data, self.settings.zone)]
 
     async def events(self, today: dt.date) -> list[dict]:
-        end = today + dt.timedelta(days=int(self.settings.opt("skywatch_days", 45)))
+        end = today + dt.timedelta(days=self.get("skywatch_days"))
         out = calendar_events(today, end, self.settings.zone) + await self.asteroids(today, end)
         return sorted(out, key=lambda e: (e["day"], e["name"]))
 
     async def build(self):
-        events = await self.events(self._now().date())
+        events = await self.events(self.today())
         if not events:
             return None
-        k = self._i
-        self._i += 1
+        k = self.next_turn()
         if k % 2 == 0:
             return list_grid(events)
         return detail_grid(events[(k // 2) % min(len(events), 5)])
 
     async def watch(self):
-        if not self.settings.opt_bool("skywatch_alerts", True):
+        if not self.get("skywatch_alerts"):
             return None
-        now = self._now()
-        at = int(self.settings.opt("skywatch_alert_hour", 19))
+        now = self.now()
+        at = self.get("skywatch_alert_hour")
         if not (at <= now.hour < at + 2):
             return None
         for e in await self.events(now.date() - dt.timedelta(days=1)):

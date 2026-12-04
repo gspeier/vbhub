@@ -20,17 +20,6 @@ screen per rotation turn, so the whole set plays together.
 
 Two searches per city per check. The hub works out how often it can check without going over
 your SerpApi plan (250 searches a month free): nine cities is every three days.
-
-  VBHUB_SERPAPI_KEY=...                 free at serpapi.com
-  VBHUB_SERPAPI_MONTHLY=250             your plan's searches per month
-  VBHUB_FLIGHTS_FROM=MSP
-  VBHUB_FLIGHTS_TO=LHR:LONDON,CDG:PARIS,AMS:AMSTERDAM,DUB:DUBLIN,LIS:LISBON,BCN:BARCELONA,
-                   OGG:MAUI,HNL:HONOLULU,KOA:KONA
-  VBHUB_FLIGHTS_DELTA_ONE=long          long: every flight over 3 hours is Delta One (a short hop to a
-                                        hub in First is fine); all: every flight, so mostly nonstops
-  VBHUB_FLIGHTS_NIGHTS=7
-  VBHUB_FLIGHTS_DAYS=14-56              how far out the departure can be, in days
-  VBHUB_FLIGHTS_ALERT_UNDER=0           interrupt once when a city drops below this price (0 = off)
 """
 from __future__ import annotations
 
@@ -39,12 +28,15 @@ import logging
 import math
 import re
 
+from ..fmt import month_day
+from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import PRIORITIES, Message
-from .base import Plugin
+from .base import Plugin, Screens
 
 API = "https://serpapi.com/search.json"
-MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+DESTINATIONS = ("LHR:LONDON,CDG:PARIS,AMS:AMSTERDAM,DUB:DUBLIN,LIS:LISBON,BCN:BARCELONA,OGG:MAUI,HNL:HONOLULU,"
+                "KOA:KONA")
 WIDEBODIES = re.compile(r"A330|A339|A350|A359|767|777|787", re.I)
 LIE_FLAT = re.compile(r"lie.?flat", re.I)
 LONG_LEG = 180                       # minutes; shorter hops may be in domestic First
@@ -63,8 +55,7 @@ def parse_places(spec: str) -> list[tuple[str, str]]:
 
 
 def day_label(iso: str) -> str:
-    d = dt.date.fromisoformat(iso)
-    return f"{MONTHS[d.month - 1]} {d.day}"
+    return month_day(dt.date.fromisoformat(iso))
 
 
 def cheapest(prices: list[dict], first: dt.date, last: dt.date) -> dict | None:
@@ -131,28 +122,34 @@ def detail_grid(label: str, r: dict):
 
 class FlightsPlugin(Plugin):
     name = "flights"
+    title = "Delta One deals"
+    about = "Delta One fares 2-8 weeks out (Google Flights via SerpApi; free key at serpapi.com)"
+    options = [
+        Opt("serpapi_key", None, "", kind="secret"),
+        Opt("serpapi_monthly", 250, "Your plan's searches per month; checks are spaced to stay under it", low=30),
+        Opt("flights_from", "MSP", "Airport code"),
+        Opt("flights_to", DESTINATIONS, "CODE:NAME, comma-separated"),
+        Opt("flights_delta_one", "long", "long: every flight over 3 hours must be Delta One; all: every flight "
+            "(mostly nonstops)", choices=("long", "all")),
+        Opt("flights_nights", 7, "Nights per trip", low=1, high=30),
+        Opt("flights_days", (14, 56), "How far out the departure can be, in days", kind="range"),
+        Opt("flights_alert_under", 0.0, "Interrupt once when a city drops below this round-trip price (0 = off)",
+            low=0),
+    ]
     default_interval = 3600              # how often to see whether a check is due
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        o = self.settings.opt
-        self.key = o("serpapi_key")
-        self.origin = str(o("flights_from", "MSP")).upper()
-        self.places = parse_places(str(o("flights_to", "LHR:LONDON,CDG:PARIS,AMS:AMSTERDAM,DUB:DUBLIN,"
-                                                        "LIS:LISBON,BCN:BARCELONA,OGG:MAUI,HNL:HONOLULU,"
-                                                        "KOA:KONA")))
-        self.rule = "all" if str(o("flights_delta_one", "long")).lower() == "all" else "long"
+        self.key = self.get("serpapi_key")
+        self.origin = self.get("flights_from").upper()
+        self.places = parse_places(self.get("flights_to"))
+        self.rule = self.get("flights_delta_one")
         self.label = "DELTA ONE"
-        self.nights = int(o("flights_nights", 7))
-        lo, _, hi = str(o("flights_days", "14-56")).partition("-")
-        self.days = (int(lo), int(hi or lo))
-        self.alert_under = float(o("flights_alert_under", 0))
-        monthly = max(30, int(o("serpapi_monthly", 250)) - 10)          # keep a little in reserve
+        self.nights = self.get("flights_nights")
+        self.days = self.get("flights_days")
+        self.alert_under = self.get("flights_alert_under")
+        monthly = self.get("serpapi_monthly") - 10                 # keep a little in reserve
         self.every = max(1, math.ceil(2 * len(self.places) * 30 / monthly))   # days between checks
-        self._next: list = []             # the rest of the set, handed to the rotation one at a time
-
-    def _today(self) -> dt.date:
-        return dt.datetime.now(self.settings.zone).date()
 
     def _base(self) -> dict:
         # Delta, business class (Delta One, plus domestic First, which the Delta One check removes)
@@ -177,7 +174,7 @@ class FlightsPlugin(Plugin):
         return {"code": code, "name": name, "origin": self.origin, **best, "price": it["price"], "detail": it}
 
     async def refresh(self) -> list[dict]:
-        today = self._today()
+        today = self.today()
         first, last = today + dt.timedelta(days=self.days[0]), today + dt.timedelta(days=self.days[1])
         rows = []
         for code, name in self.places:
@@ -194,9 +191,9 @@ class FlightsPlugin(Plugin):
 
     def due(self) -> bool:
         last = (self.kv("checked") or {}).get("day")
-        if last and (self._today() - dt.date.fromisoformat(last)).days < self.every:
+        if last and (self.today() - dt.date.fromisoformat(last)).days < self.every:
             return False
-        return dt.datetime.now(self.settings.zone).hour >= 6          # check in the morning, not overnight
+        return self.now().hour >= 6                                   # check in the morning, not overnight
 
     async def watch(self):
         if not self.key or not self.places or not self.due():
@@ -215,10 +212,6 @@ class FlightsPlugin(Plugin):
                                ttl_seconds=6 * 3600, key=f"flights:{r['code']}")
         return None
 
-    def follow_up(self):
-        """The next screen of the set (page 2, ..., then the best deal); the rotation shows it next."""
-        return self._next.pop(0) if self._next else None
-
     async def build(self):
         if not self.key:
             raise ValueError("set VBHUB_SERPAPI_KEY (free at serpapi.com)")
@@ -226,7 +219,5 @@ class FlightsPlugin(Plugin):
         if not rows:
             return None                                   # the first check runs from watch()
         pages = [rows[i:i + PER_PAGE] for i in range(0, len(rows), PER_PAGE)]
-        screens = [list_grid(self.label, self.nights, p, n + 1, len(pages)) for n, p in enumerate(pages)]
-        screens.append(detail_grid(self.label, rows[0]))
-        self._next = screens[1:]
-        return screens[0]
+        return Screens(*[list_grid(self.label, self.nights, p, n + 1, len(pages)) for n, p in enumerate(pages)],
+                       detail_grid(self.label, rows[0]))              # every page, then the best deal
