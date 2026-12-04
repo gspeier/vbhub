@@ -2,7 +2,6 @@
 import asyncio
 import datetime as dt
 import json
-import time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -152,15 +151,33 @@ def test_trivia_asks_then_answers():
         {"category": "History", "difficulty": "hard", "question": "Too%20hard%3F", "correct_answer": "Yes"}]}
     t = fake(TriviaPlugin(Settings(), None, Store(":memory:")),
              lambda url, p: {"token": "abc"} if "token" in url else api)
-    t.delay = 0
     q = grid_to_text(asyncio.run(t.build()))
     assert "TRIVIA" in q and "JURASSIC PARK" in q and "SPIELBERG" not in q
-    a = grid_to_text(asyncio.run(t.build()))
+    a = grid_to_text(t.follow_up())                                # the very next screen
     assert "ANSWER" in a and "STEVEN SPIELBERG" in a
-    t2 = fake(TriviaPlugin(Settings(), None, Store(":memory:")), lambda url, p: {"token": "x"} if "token" in url else api)
-    t2.delay = 600
-    first = grid_to_text(asyncio.run(t2.build()))
-    assert grid_to_text(asyncio.run(t2.build())) == first          # too soon for the answer
+    assert t.follow_up() is None                                   # handed over once
+
+
+def test_rotation_shows_the_trivia_answer_right_after_the_question():
+    from vbhub.rotation import Rotator
+    api = {"response_code": 0, "results": [
+        {"category": "Geography", "difficulty": "easy", "question": f"Question%20{n}%3F", "correct_answer": f"Answer%20{n}"}
+        for n in (1, 2)]}
+    t = fake(TriviaPlugin(Settings(), None, Store(":memory:")), lambda url, p: {"token": "a"} if "token" in url else api)
+
+    class Sched:
+        sent, current = [], None
+
+        def submit(self, m):
+            self.sent.append(m)
+    s = Sched()
+    r = Rotator(Settings(), s, {"trivia": t})
+    r.config = {"blocks": [], "default": ["trivia"]}
+    for _ in range(4):
+        asyncio.run(r.step())
+    shown = [grid_to_text(m.grid) for m in s.sent]
+    assert "QUESTION 1" in shown[0] and "ANSWER 1" in shown[1]
+    assert "QUESTION 2" in shown[2] and "ANSWER 2" in shown[3]
 
 
 # ---------------------------------------------------------------------- sky -----

@@ -1,5 +1,5 @@
-"""Trivia with the answer held back: the question shows first, and the answer comes the next
-time trivia's turn comes around (at least VBHUB_TRIVIA_ANSWER_AFTER minutes later, default 5).
+"""Trivia: the question, then the answer on the very next screen (one rotation turn later, about
+2 1/2 minutes to think).
 
 Questions come from the Open Trivia Database (opentdb.com: free, no key), in batches of 50,
 never repeating until the whole database has been seen. Only questions short enough for the
@@ -14,12 +14,10 @@ board are used. Easy and medium only, unless you change VBHUB_TRIVIA_DIFFICULTY.
 Config:
   VBHUB_TRIVIA_DIFFICULTY      comma-separated: easy, medium, hard (default easy,medium)
   VBHUB_TRIVIA_CATEGORY        an opentdb category number, e.g. 22 (geography); blank = any
-  VBHUB_TRIVIA_ANSWER_AFTER    minutes before the answer can show (default 5)
 """
 from __future__ import annotations
 
 import logging
-import time
 from urllib.parse import unquote
 
 from ..render import RenderError, lr, render_lines, render_text
@@ -66,7 +64,7 @@ class TriviaPlugin(Plugin):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.levels = [d.strip().lower() for d in str(self.settings.opt("trivia_difficulty", "easy,medium")).split(",") if d.strip()]
-        self.delay = float(self.settings.opt("trivia_answer_after", 5)) * 60
+        self._answer = None               # handed to the rotation right after the question
 
     async def _token(self, renew: bool = False) -> str:
         tok = self.kv("token")
@@ -97,13 +95,12 @@ class TriviaPlugin(Plugin):
                 out.append(q)
         return out
 
+    def follow_up(self):
+        """The answer to the question just shown; the rotation puts it up next."""
+        out, self._answer = self._answer, None
+        return out
+
     async def build(self):
-        cur = self.kv("current")
-        if cur and cur.get("state") == "asked":
-            if time.time() - cur.get("at", 0) >= self.delay:
-                self.kv_set("current", {**cur, "state": "answered"})
-                return answer_grid(cur)
-            return question_grid(cur)                 # too soon: give everyone a bit longer
         queue = self.kv("queue", [])
         if not queue:
             queue = await self._refill()
@@ -111,5 +108,5 @@ class TriviaPlugin(Plugin):
                 return None
         q, queue = queue[0], queue[1:]
         self.kv_set("queue", queue)
-        self.kv_set("current", {**q, "state": "asked", "at": time.time()})
+        self._answer = answer_grid(q)
         return question_grid(q)
