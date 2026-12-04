@@ -8,6 +8,7 @@ from .calendar import CalendarPlugin, CountdownPlugin
 from .dadjoke import DadJokePlugin
 from .facts import FactsPlugin
 from .feeds import GoodNewsPlugin, SciencePlugin
+from .flights import FlightsPlugin
 from .forecast import ForecastPlugin
 from .gas import GasPlugin
 from .health import HealthPlugin
@@ -47,7 +48,7 @@ REGISTRY: dict[str, type[Plugin]] = {
                         NewsPlugin, SkywatchPlugin, MetroNorthPlugin, TeamsPlugin, PlayoffsPlugin, AirPlugin,
                         LakePlugin, SnowfallPlugin, QuakesPlugin, GasPlugin, ReleasesPlugin, ToursPlugin,
                         MoviesPlugin, DadJokePlugin, PlanesPlugin, HomeAssistantPlugin, GoodNewsPlugin,
-                        SciencePlugin)
+                        SciencePlugin, FlightsPlugin)
 }
 
 __all__ = ["Plugin", "REGISTRY", "run_watch", "to_grid", "to_message"]
