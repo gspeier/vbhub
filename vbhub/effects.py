@@ -17,7 +17,7 @@ TRANSITIONS = {
 
 
 def transition(name: str) -> dict | None:
-    if not Settings.opt_bool("transitions", True):
+    if not Settings.get("transitions"):
         return None
     t = TRANSITIONS.get(name)
     return dict(t) if t else None
