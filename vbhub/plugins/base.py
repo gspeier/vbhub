@@ -13,24 +13,47 @@ Content may be:
   - list[str | (str, align)]   -> one row per item
   - a 6x22 grid of character codes
   - a Message                  -> full control: priority, hold, transition, effect frames
+  - Screens(a, b, ...)         -> several screens that belong together (pages, a question and its
+                                  answer): the rotation shows them back to back, one per turn
+
+What a plugin declares:
+  name, title           its id (as in VBHUB_PLUGINS) and what the control panel calls it
+  options               its settings, as Opt(...) (see options.py); read them with self.get(name)
+  uses                  other plugins it borrows from (the morning summary, weather's trip places);
+                        the app hands those to it as self.peers
 """
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 import time
 
 import httpx
 
 from ..config import Settings
+from ..options import Opt, SettingError
 from ..render import Grid, render_lines, render_text, validate_grid
 from ..scheduler import PRIORITIES, Message, Scheduler, parse_priority
 
 log = logging.getLogger("vbhub.plugins")
+CACHE_LIMIT = 200                       # remembered API answers per plugin
+
+
+class Screens(list):
+    """Screens that belong together. The rotation shows the first now and the rest on the turns
+    right after it, so page 2 follows page 1 and an answer follows its question."""
+
+    def __init__(self, *screens):
+        super().__init__(s for s in screens if s is not None)
 
 
 class Plugin:
     name = "base"
+    title = ""                          # what the control panel calls it
+    about = ""                          # one line for .env.example
+    options: list[Opt] = []
+    uses: tuple[str, ...] = ()          # other plugins this one borrows from
     rotation = True                     # provides build() content for the rotation
     push_only = False
     default_interval = 900              # how often watch() runs, if the plugin has one
@@ -43,11 +66,26 @@ class Plugin:
         self.http = http
         self.store = store
         self.notifier = None            # set by the app; plugins may push phone alerts
+        self.peers: dict = {}           # set by the app: the plugins named in `uses` that are on
         n = self.name
-        self.interval = float(settings.opt(f"{n}_interval", self.default_interval))
-        self.event_priority = parse_priority(settings.opt(f"{n}_event_priority", self.default_event_priority))
-        self.event_hold = float(settings.opt(f"{n}_hold", self.default_event_hold))
+        try:
+            self.interval = float(Settings.raw(f"{n}_interval") or self.default_interval)
+            self.event_priority = parse_priority(Settings.raw(f"{n}_event_priority") or self.default_event_priority)
+            self.event_hold = float(Settings.raw(f"{n}_hold") or self.default_event_hold)
+        except ValueError:
+            raise SettingError(f"VBHUB_{n.upper()}_INTERVAL, _EVENT_PRIORITY and _HOLD must be numbers") from None
         self._http_cache: dict = {}
+
+    def get(self, name: str):
+        """One of the hub's settings, already converted (see `options`)."""
+        return self.settings.get(name)
+
+    def now(self) -> dt.datetime:
+        """The time, in the hub's time zone. Tests replace this to set the clock."""
+        return dt.datetime.now(self.settings.zone)
+
+    def today(self) -> dt.date:
+        return self.now().date()
 
     # -- override these --
     async def build(self):
@@ -74,32 +112,32 @@ class Plugin:
     async def fetch_json(self, url: str, params: dict | None = None, ttl: float = 0,
                          headers: dict | None = None):
         key = (url, tuple(sorted((params or {}).items())))
+        now = time.time()
         hit = self._http_cache.get(key)
-        if hit and time.time() - hit[0] < ttl:
+        if hit and now - hit[0] < ttl:
             return hit[1]
         r = await self.http.get(url, params=params, headers=headers, timeout=20)
         r.raise_for_status()
         data = r.json()
-        self._http_cache[key] = (time.time(), data)
+        if len(self._http_cache) >= CACHE_LIMIT:              # forget the oldest answers
+            for k in sorted(self._http_cache, key=lambda k: self._http_cache[k][0])[:CACHE_LIMIT // 4]:
+                del self._http_cache[k]
+        self._http_cache[key] = (now, data)
         return data
 
-    @property
-    def _i(self) -> int:
-        """Which of its screens this plugin shows next. Kept in the store, so a restart or an
-        update picks up where the board left off instead of starting every plugin over."""
+    def next_turn(self) -> int:
+        """0, 1, 2, ... one more each call: which of its screens a plugin shows this turn (take it
+        modulo the number of screens). Kept in the store, so a restart or an update carries on
+        where the board left off instead of starting every plugin over."""
         if self._turn is None:
             try:
                 self._turn = int(self.kv("turn", 0) or 0)
             except (TypeError, ValueError):
                 self._turn = 0
-        return self._turn
-
-    @_i.setter
-    def _i(self, value: int) -> None:
-        if self._turn is None and value == 0:
-            return                      # a plugin's own "self._i = 0" at startup: keep the stored turn
-        self._turn = int(value)
+        turn = self._turn
+        self._turn = turn + 1
         self.kv_set("turn", self._turn)
+        return turn
 
     def kv(self, key, default=None):
         return self.store.kv_get(f"{self.name}:{key}", default) if self.store else default
@@ -114,6 +152,8 @@ class Plugin:
 
 
 def to_grid(out) -> tuple[Grid, list[str]]:
+    if isinstance(out, Screens):
+        return to_grid(out[0]) if out else ([], [])
     if isinstance(out, Message):
         return out.grid, []
     if isinstance(out, str):
