@@ -32,9 +32,10 @@ from zoneinfo import ZoneInfo
 import icalendar
 import recurring_ical_events
 
+from ..fmt import clock as fmt_time, month_day
+from ..options import Opt
 from ..render import countdown_grid, lr, render_lines
 from .calendar import _CalendarBase
-from .nfl import fmt_time
 from .weather import CONDITIONS, URL as WEATHER_URL
 
 GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
@@ -192,20 +193,22 @@ def current_leg(trip: dict, today: dt.date) -> tuple[int, dict] | None:
 
 class TripPlugin(_CalendarBase):
     name = "trip"
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self._i = 0
-
-    def _today(self) -> dt.date:
-        return dt.datetime.now(self.settings.zone).date()
+    title = "Trip"
+    about = "Trip mode (reads the family calendar; see README > trip)"
+    options = [
+        Opt("trip_tag", "#trip", ""),
+        Opt("trip_stay_tag", "#stay", ""),
+        Opt("trip_flight_tag", "#flight", ""),
+        Opt("trip_countdown_days", 60, "Count down to a trip from this many days before", low=0),
+        Opt("trip_home_label", "HOME", "What the local-time row calls home"),
+    ]
 
     async def _trips(self) -> list[dict]:
-        today = self._today()
-        o = self.settings.opt
+        today = self.today()
+        g = self.get
         return extract_trips(await self._texts(), today - dt.timedelta(days=45), today + dt.timedelta(days=400),
-                             self.settings.zone, str(o("trip_tag", "#trip")).lower(), str(o("trip_stay_tag", "#stay")).lower(),
-                             str(o("trip_flight_tag", "#flight")).lower(), str(o("calendar_hide_tag", "#private")).lower())
+                             self.settings.zone, g("trip_tag").lower(), g("trip_stay_tag").lower(),
+                             g("trip_flight_tag").lower(), g("calendar_hide_tag").lower())
 
     async def _place(self, leg: dict) -> dict:
         key = f"geo:{leg['city']}:{leg.get('country', '')}".lower()
@@ -225,7 +228,7 @@ class TripPlugin(_CalendarBase):
         return place
 
     async def _weather(self, place: dict) -> str:
-        units = str(self.settings.opt("weather_units", "fahrenheit")).lower()
+        units = self.get("weather_units")
         data = await self.fetch_json(WEATHER_URL, {"latitude": place["lat"], "longitude": place["lon"],
                                                    "current": "temperature_2m,weather_code",
                                                    "temperature_unit": units, "timezone": "auto"}, ttl=1800)
@@ -252,16 +255,15 @@ class TripPlugin(_CalendarBase):
         return out
 
     async def build(self):
-        today = self._today()
-        horizon = int(self.settings.opt("trip_countdown_days", 60))
+        today = self.today()
+        horizon = self.get("trip_countdown_days")
         trips = await self._trips()
         active = [t for t in trips if trip_span(t)[0] <= today <= trip_span(t)[1]]
         upcoming = [t for t in trips if today < trip_span(t)[0] and (trip_span(t)[0] - today).days <= horizon]
         items = active + upcoming
         if not items:
             return None
-        k = self._i
-        self._i += 1
+        k = self.next_turn()
         trip = items[k % len(items)]
         variant = k // len(items)                 # cycles each trip through its screens
         start, end = trip_span(trip)
@@ -291,18 +293,18 @@ class TripPlugin(_CalendarBase):
     def _route(self, trip: dict):
         lines = [f"{{blue}} {str(trip.get('name', 'TRIP')).upper()}"]
         for leg in trip.get("legs", [])[:5]:
-            lines.append(lr(f"{_d(leg['arrive']):%b} {_d(leg['arrive']).day}".upper(), leg["city"].upper()[:14]))
+            lines.append(lr(month_day(_d(leg["arrive"])), leg["city"].upper()[:14]))
         return render_lines(lines, align="left").grid
 
     async def _here(self, leg: dict, today: dt.date, start: dt.date, end: dt.date, label: str | None = None):
         place = await self._place(leg)
-        there = dt.datetime.now(ZoneInfo(place["tz"]))
-        home = dt.datetime.now(self.settings.zone)
+        home = self.now()
+        there = home.astimezone(ZoneInfo(place["tz"]))
         city = leg["city"].upper()
         return render_lines([
             f"{{blue}} {label}" if label else f"{{blue}} WE'RE IN {city}",
             lr(city[:12], fmt_time(there)),
-            lr(str(self.settings.opt("trip_home_label", "HOME")).upper(), fmt_time(home)),
+            lr(self.get("trip_home_label").upper(), fmt_time(home)),
             "",
             await self._weather(place),
             f"DAY {(today - start).days + 1} OF {(end - start).days + 1}",
