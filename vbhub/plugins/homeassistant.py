@@ -6,11 +6,6 @@
   FRONT DOOR       LOCKED
   BASEMENT           64°F
 
-  VBHUB_HA_URL=http://homeassistant.local:8123
-  VBHUB_HA_TOKEN=...            Profile > Security > Long-lived access tokens
-  VBHUB_HA_ENTITIES=sensor.outdoor_temperature:OUTSIDE,cover.garage_door:GARAGE,lock.front_door:FRONT DOOR
-  VBHUB_HA_ALERTS=cover.garage_door=open:GARAGE IS OPEN,sensor.washer=done:LAUNDRY IS DONE
-
 An alert interrupts once each time the entity changes into that state. (Home Assistant can also
 push to the board itself: an automation that POSTs to /message, see the README.)
 """
@@ -18,6 +13,7 @@ from __future__ import annotations
 
 import logging
 
+from ..options import Opt
 from ..render import lr, render_lines, render_text
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -68,14 +64,23 @@ def show_state(s: dict) -> str:
 
 class HomeAssistantPlugin(Plugin):
     name = "homeassistant"
+    title = "Home"
+    about = "Home Assistant: a HOME screen of the entities you list, and alerts when one changes"
+    options = [
+        Opt("ha_url", "http://homeassistant.local:8123", ""),
+        Opt("ha_token", None, "Profile > Security > Long-lived access tokens", kind="secret"),
+        Opt("ha_entities", "", "entity:LABEL, comma-separated, e.g. sensor.outdoor_temperature:OUTSIDE,"
+            "cover.garage_door:GARAGE"),
+        Opt("ha_alerts", "", "entity=state:TEXT, comma-separated, e.g. cover.garage_door=open:GARAGE IS OPEN"),
+    ]
     default_interval = 30
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.url = str(self.settings.opt("ha_url", "http://homeassistant.local:8123")).rstrip("/")
-        self.token = self.settings.opt("ha_token")
-        self.entities = parse_pairs(str(self.settings.opt("ha_entities", "")))
-        self.alerts = parse_alerts(str(self.settings.opt("ha_alerts", "")))
+        self.url = self.get("ha_url").rstrip("/")
+        self.token = self.get("ha_token")
+        self.entities = parse_pairs(self.get("ha_entities"))
+        self.alerts = parse_alerts(self.get("ha_alerts"))
 
     async def state(self, entity: str) -> dict:
         if not self.token:
