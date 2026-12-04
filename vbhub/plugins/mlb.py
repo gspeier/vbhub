@@ -7,10 +7,6 @@ Baseball has 162 games, so live behavior is a setting:
   VBHUB_MLB_LIVE=rotate  (default) the live scoreboard joins the rotation; runs/HRs/wins still cut in
   VBHUB_MLB_LIVE=hold    the scoreboard holds the board for the whole game (like the Eagles)
   VBHUB_MLB_LIVE=off     no live scoreboard; finals and standings only
-
-Config: VBHUB_MLB_TEAM=NYY  VBHUB_MLB_TEAM_ID=147  VBHUB_MLB_RIVALS=BAL,BOS,TB,TOR
-        VBHUB_MLB_LEAGUE_ID=103  VBHUB_MLB_DIVISION_ID=201  VBHUB_MLB_LABEL=AL EAST
-        VBHUB_MLB_COLOR=blue  VBHUB_MLB_WIN_CALL=THEEEE YANKEES WIN!  VBHUB_MLB_LIVE_INTERVAL=30
 """
 from __future__ import annotations
 
@@ -19,10 +15,11 @@ import logging
 from dataclasses import dataclass
 
 from .. import effects
+from ..fmt import clock as fmt_time, parse_time
+from ..options import Opt
 from ..render import countdown_grid, lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
-from .nfl import fmt_time, parse_time
 
 BASE = "https://statsapi.mlb.com/api/v1"
 log = logging.getLogger("vbhub.mlb")
@@ -142,38 +139,51 @@ def gameday_grid(g: MGame, now: dt.datetime, tz, color: str = "blue"):
 
 class MLBPlugin(Plugin):
     name = "mlb"
+    title = "Yankees"
+    about = "MLB (MLB Stats API). Defaults follow the Yankees."
+    options = [
+        Opt("mlb_team", "NYY", "Team abbreviation"),
+        Opt("mlb_team_id", "147", "MLB's id for the team"),
+        Opt("mlb_rivals", ["BAL", "BOS", "TB", "TOR"], "The rest of the division"),
+        Opt("mlb_league_id", "103", ""),
+        Opt("mlb_division_id", 201, ""),
+        Opt("mlb_label", "AL EAST", ""),
+        Opt("mlb_color", "blue", "Tile color"),
+        Opt("mlb_win_call", "THEEEE YANKEES WIN!", "The win celebration"),
+        Opt("mlb_live", "rotate", "rotate: the live score joins the rotation and big moments interrupt; hold: "
+            "it holds the board for the whole game; off: finals and standings only",
+            choices=("rotate", "hold", "off")),
+        Opt("mlb_live_interval", 30.0, "Seconds between live-score checks", low=10),
+        Opt("mlb_frame_gap", 8.0, "Seconds between effect frames", low=0, advanced=True),
+    ]
     default_interval = 900
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        o = self.settings.opt
-        self.team = str(o("mlb_team", "NYY")).upper()
-        self.team_id = str(o("mlb_team_id", "147"))
-        self.rivals = [r.strip().upper() for r in str(o("mlb_rivals", "BAL,BOS,TB,TOR")).split(",") if r.strip()]
-        self.league_id = str(o("mlb_league_id", "103"))
-        self.division_id = int(o("mlb_division_id", 201))
-        self.label = str(o("mlb_label", "AL EAST")).upper()
-        self.color = str(o("mlb_color", "blue")).lower()
-        self.win_call = str(o("mlb_win_call", "THEEEE YANKEES WIN!")).upper()
-        self.live_mode = str(o("mlb_live", "rotate")).lower()
-        self.live_interval = float(o("mlb_live_interval", 30))
-        self.frame_gap = float(o("mlb_frame_gap", 8))
+        self.team = self.get("mlb_team").upper()
+        self.team_id = self.get("mlb_team_id")
+        self.rivals = [r.upper() for r in self.get("mlb_rivals")]
+        self.league_id = self.get("mlb_league_id")
+        self.division_id = self.get("mlb_division_id")
+        self.label = self.get("mlb_label").upper()
+        self.color = self.get("mlb_color").lower()
+        self.win_call = self.get("mlb_win_call").upper()
+        self.live_mode = self.get("mlb_live")
+        self.live_interval = self.get("mlb_live_interval")
+        self.frame_gap = self.get("mlb_frame_gap")
         self._sleep = self.interval
-        self._i = 0
 
     def next_sleep(self) -> float:
         return self._sleep
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(dt.timezone.utc)
 
     async def _get(self, path: str, params: dict | None = None, ttl: float = 0):
         return await self.fetch_json(BASE + path, params, ttl)
 
     # -- data --
     async def _games(self, now: dt.datetime, ttl: float = 900) -> list[MGame]:
-        start = (now - dt.timedelta(days=1)).date().isoformat()
-        end = (now + dt.timedelta(days=200)).date().isoformat()
+        utc = now.astimezone(dt.timezone.utc)                # the schedule's dates are in UTC
+        start = (utc - dt.timedelta(days=1)).date().isoformat()
+        end = (utc + dt.timedelta(days=200)).date().isoformat()
         data = await self._get("/schedule", {"sportId": 1, "teamId": self.team_id, "startDate": start,
                                              "endDate": end, "hydrate": "linescore,team"}, ttl=ttl)
         out = []
@@ -220,13 +230,12 @@ class MLBPlugin(Plugin):
 
     # -- for the morning summary --
     async def headline(self) -> tuple[str, int | None, str] | None:
-        now = self._now()
+        now = self.now()
         tz = self.settings.zone
         games = await self._games(now)
         for g in games:
             if g.postponed:
                 continue
-            local = g.start.astimezone(tz)
             if g.state == "post" and dt.timedelta(0) <= now - g.start <= dt.timedelta(hours=20):
                 return ("result", None, f"{g.us_name} {'WON' if g.result == 'W' else 'LOST'} {g.us_score}-{g.opp_score}")
         for g in games:
@@ -236,7 +245,7 @@ class MLBPlugin(Plugin):
 
     # -- watch --
     async def watch(self):
-        now = self._now()
+        now = self.now()
         games = await self._games(now, ttl=0 if self._sleep <= 60 else 900)
         g = self._focus(games, now)
         if not g:
@@ -299,7 +308,7 @@ class MLBPlugin(Plugin):
 
     # -- rotation --
     async def build(self):
-        now = self._now()
+        now = self.now()
         games = await self._games(now)
         g = self._focus(games, now)
         if g and g.state == "in" and self.live_mode != "off":
@@ -310,8 +319,7 @@ class MLBPlugin(Plugin):
             return gameday_grid(g, now, self.settings.zone, self.color)
         nxt = next((x for x in games if x.state == "pre" and x.start > now and not x.postponed), None)
         for _ in range(3):
-            screen = ("countdown", "standings", "division")[self._i % 3]
-            self._i += 1
+            screen = ("countdown", "standings", "division")[self.next_turn() % 3]
             out = await getattr(self, f"_{screen}")(nxt, now)
             if out is not None:
                 return out
