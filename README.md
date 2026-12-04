@@ -116,8 +116,8 @@ Defaults:
 | Days 9a–5p | weather, alerts, occasions, facts, trivia, on this day, markets, trip, art, quote, rings, Italian word, countdowns, Yankees, trivia, facts, on this day, Eagles, sun & moon |
 | Evenings 5–10p | Eagles, occasions, northern lights, Yankees, smoker, weather, alerts, trivia, rings, calendar, facts, art, on this day, countdowns, trip, trivia, sun & moon, rings, northern lights |
 
-Weather alerts and northern lights only show when there's something to show; trivia alternates
-question and answer.
+Weather alerts and northern lights only show when there's something to show; a trivia question is
+followed right away by its answer.
 
 Customize with `rotation.json` (same shape as `DEFAULT` in `vbhub/rotation.py`): blocks with
 `from`/`to`, optional `days`, and a `plugins` list (repeat a name to show it more often).
@@ -223,8 +223,8 @@ restaurants, trains and piazzas, the same one all day and none repeated until al
 WHERE'S THE BATHROOM?
 ```
 
-**trivia** — a question from the Open Trivia Database (free), then the answer the next time trivia
-comes around (at least 5 minutes later). Easy and medium only, no repeats, and only questions short
+**trivia** — a question from the Open Trivia Database (free), then the answer on the next screen
+(about 2½ minutes to think). Easy and medium only, no repeats, and only questions short
 enough for the board. `VBHUB_TRIVIA_CATEGORY` picks a category (opentdb.com lists the numbers).
 
 **sky** — sunrise, sunset, hours of daylight and how much that changed since yesterday (it starts
