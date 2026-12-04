@@ -33,8 +33,8 @@ log = logging.getLogger("vbhub.onthisday")
 FEED = "https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/{m:02d}/{d:02d}"
 VIEWS = ("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/"
          "{title}/monthly/{start}/{end}")
-# Wikimedia asks API users to identify themselves.
-HEADERS = {"User-Agent": "vbhub/0.5 (home Vestaboard hub; github.com/gspeier/vbhub)"}
+# Wikimedia refuses requests that don't identify themselves with a full https:// contact (403).
+HEADERS = {"User-Agent": "vbhub/0.5 (home Vestaboard hub; https://github.com/gspeier/vbhub)"}
 DEFAULT_SKIP = ("killed,massacre*,murder*,bomb*,terror*,dies,died,death*,executed,genocide*,shooting*,"
                 "assassinat*,crash*,war,wars,attack*,disaster*")
 BOARD_PUNCT = set(" !@#$()-+&=;:'\"%,./?")
