@@ -12,7 +12,7 @@
     word:"Italian word of the day", trivia:"Trivia", sky:"Sun & moon", art:"Art",
     teams:"Teams", playoffs:"Playoffs", air:"Air quality", lake:"Lake temperature", snowfall:"Snow season",
     quakes:"Earthquakes", gas:"Gas prices", releases:"New music", tours:"Tour dates", movies:"Movies",
-    dadjoke:"Dad joke", planes:"Overhead now", homeassistant:"Home", goodnews:"Good news", science:"Science"};
+    dadjoke:"Dad joke", planes:"Overhead now", homeassistant:"Home", goodnews:"Good news", science:"Science", flights:"Delta One deals"};
 
   const $ = (id) => document.getElementById(id);
   let token = localStorage.getItem("vbhub-token") || "";
