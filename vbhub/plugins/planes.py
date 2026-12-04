@@ -9,14 +9,13 @@
 Positions from the OpenSky Network (free; no account needed for this), routes from adsbdb.com
 (free). The screen is skipped when nothing is up. Without an account OpenSky allows 400 small
 lookups a day, so the hub only asks when this screen comes round (once a minute at most).
-
-  VBHUB_PLANES_RADIUS=8        km around home (VBHUB_WEATHER_LAT/LON)
 """
 from __future__ import annotations
 
 import math
 import time
 
+from ..options import Opt
 from ..render import render_lines
 from .base import Plugin
 from .weather import home_place
@@ -61,6 +60,9 @@ def plane_grid(p: dict, route: dict | None):
 
 class PlanesPlugin(Plugin):
     name = "planes"
+    title = "Overhead now"
+    about = "Planes overhead (OpenSky + adsbdb, no key)"
+    options = [Opt("planes_radius", 8.0, "Kilometers around home to look", low=1, high=100)]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -73,7 +75,7 @@ class PlanesPlugin(Plugin):
         if time.time() - self._last_ask < 60:
             return None
         self._last_ask = time.time()
-        km = float(self.settings.opt("planes_radius", 8))
+        km = self.get("planes_radius")
         dlat, dlon = km / 111.0, km / (111.0 * math.cos(math.radians(home["lat"])))
         data = await self.fetch_json(STATES, {"lamin": home["lat"] - dlat, "lamax": home["lat"] + dlat,
                                               "lomin": home["lon"] - dlon, "lomax": home["lon"] + dlon})

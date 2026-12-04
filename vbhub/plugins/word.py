@@ -9,10 +9,6 @@ any repeats.
          BUONGIORNO
         (BWON-JOR-NO)
         GOOD MORNING
-
-Config:
-  VBHUB_WORD_LANGUAGE   italian (default); another language needs its own words-<language>.json
-                        in vbhub/plugins/data/ or the hub's folder
 """
 from __future__ import annotations
 
@@ -23,6 +19,7 @@ import random
 from pathlib import Path
 
 from .. import charset
+from ..options import Opt
 from ..render import RenderError, render_lines
 from .base import Plugin
 
@@ -58,10 +55,14 @@ def word_grid(w: dict, language: str):
 
 class WordPlugin(Plugin):
     name = "word"
+    title = "Italian word of the day"
+    about = "Word of the day (bundled list)"
+    options = [Opt("word_language", "italian", "Another language needs its own words-<language>.json in "
+                   "vbhub/plugins/data/ or the hub's folder")]
 
     @property
     def language(self) -> str:
-        return str(self.settings.opt("word_language", "italian")).strip().lower()
+        return self.get("word_language").lower()
 
     def _path(self) -> Path:
         name = f"words-{self.language}.json"
@@ -86,5 +87,5 @@ class WordPlugin(Plugin):
         return words[day.toordinal() % len(words)] if words else None
 
     async def build(self):
-        w = self.word_for(dt.datetime.now(self.settings.zone).date())
+        w = self.word_for(self.today())
         return word_grid(w, self.language) if w else None
