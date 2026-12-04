@@ -97,7 +97,8 @@ def test_check_keeps_only_delta_one(monkeypatch):
     assert "DELTA ONE" in listing and listing.index("MAUI") < listing.index("AMSTERDAM")
     assert "DEC 19" in listing and "$2890" in listing and "HONOLULU" not in listing
     detail = grid_to_text(asyncio.run(p.build()))
-    assert "BEST DELTA ONE DEAL" in detail and "MSP-OGG NONSTOP" in " ".join(detail.split())
+    assert "BEST DELTA ONE DEAL" in detail and "MSP-OGG" in detail
+    assert "NONSTOP" not in detail and "MAUI" not in detail                 # the route says it all
     assert "DEC 19 - DEC 26" in detail and "$2,890 ROUND TRIP" in detail
 
 
@@ -126,7 +127,7 @@ def test_price_alert_once(monkeypatch):
         return None
     p.alert = nothing
     m = asyncio.run(p.watch())
-    assert isinstance(m, Message) and "MAUI" in grid_to_text(m.grid)
+    assert isinstance(m, Message) and "MSP-OGG" in grid_to_text(m.grid)
     p.kv_set("checked", {})
     assert asyncio.run(p.watch()) is None                          # same deal, not again
 
@@ -138,3 +139,5 @@ def test_screens_fit_and_page():
     assert "DELTA ONE 2/2" in paged and "7 NTS" in paged
     r = {"code": "AMS", "name": "AMSTERDAM", "origin": "MSP", "outbound": "2026-12-18", "return": None, "price": 3000}
     assert "MSP-AMS" in grid_to_text(detail_grid("DELTA ONE", r))
+    r["detail"] = {"route": ["MSP", "BOS", "LIS"], "stops": 1, "price": 3513, "level": "low"}
+    assert grid_to_text(detail_grid("DELTA ONE", r)).split(" | ")[1] == "MSP-BOS-LIS"

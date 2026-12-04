@@ -2,11 +2,11 @@
 Minneapolis by default, only itineraries whose long flights are real Delta One (lie-flat).
 
   {red} DELTA ONE 1/2  7 NTS        {red} BEST DELTA ONE DEAL
-  MAUI      DEC 19 $2890           MSP-OGG  NONSTOP
-  AMSTERDAM DEC 18 $3450                  MAUI
-  PARIS     DEC 21 $3880              DEC 19 - DEC 26
-  DUBLIN    DEC 19 $4120             $2,890 ROUND TRIP
-  LONDON    DEC 22 $4210               TYPICAL PRICE
+  MAUI      DEC 19 $2890                MSP-OGG
+  AMSTERDAM DEC 18 $3450              DEC 19 - DEC 26
+  PARIS     DEC 21 $3880             $2,890 ROUND TRIP
+  DUBLIN    DEC 19 $4120               TYPICAL PRICE
+  LONDON    DEC 22 $4210
 
 How it works, per city: a calendar search finds the cheapest Delta business-class round trip
 leaving 14 to 28 days out; then a flight search for those dates checks the actual flights and
@@ -119,11 +119,9 @@ def list_grid(label: str, nights: int, rows: list[dict], page: int = 1, pages: i
 def detail_grid(label: str, r: dict):
     it = r.get("detail") or {}
     route = it.get("route") or [r["origin"], r["code"]]
-    n = it.get("stops")
-    stops = "" if n is None else "NONSTOP" if n == 0 else f"{n} STOP" + ("S" if n > 1 else "")
-    path = "-".join(route) if len(route) <= 3 else f"{route[0]}-{route[-1]}"
+    path = "-".join(route) if len(route) <= 4 else f"{route[0]}-{route[-1]}"     # the route says it all
     when = day_label(r["outbound"]) + (f" - {day_label(r['return'])}" if r.get("return") else "")
-    lines = ["{red} BEST " + label + " DEAL", f"{path}  {stops}".strip()[:22], r["name"][:22], when,
+    lines = ["{red} BEST " + label + " DEAL", path[:22], when,
              f"${round(it.get('price') or r['price']):,} ROUND TRIP", LEVELS.get(it.get("level"), "")]
     return render_lines(lines).grid
 
