@@ -10,11 +10,6 @@ What shows when:
   game day (pre)    GAME DAY screen with kickoff time and network; checkerboard effect the
                     first time each game day; takes over the board in the last 15 minutes
   other days        rotates: countdown to next game, division standings, rival watch
-
-Config (defaults are for the Eagles):
-  VBHUB_NFL_TEAM=PHI  VBHUB_NFL_RIVALS=DAL,NYG,WSH  VBHUB_NFL_LABEL=NFC EAST
-  VBHUB_NFL_COLOR=green  VBHUB_NFL_CHANT=GO BIRDS!  VBHUB_NFL_LIVE_INTERVAL=30
-  VBHUB_NFL_FRAME_GAP=8  VBHUB_NFL_SHOW_CLOCK=true
 """
 from __future__ import annotations
 
@@ -24,6 +19,8 @@ import re
 from dataclasses import dataclass
 
 from .. import effects
+from ..fmt import clock as fmt_time, parse_time
+from ..options import Opt
 from ..render import countdown_grid, lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -37,14 +34,6 @@ EFFECT_PRIORITY = 95
 
 
 # ---------------------------------------------------------------- parsing ----
-def parse_time(s: str) -> dt.datetime:
-    s = s.strip().replace("Z", "+00:00")
-    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M%z"):
-        try:
-            return dt.datetime.strptime(s, fmt)
-        except ValueError:
-            pass
-    return dt.datetime.fromisoformat(s)
 
 
 def _score(c: dict) -> int:
@@ -133,11 +122,6 @@ def parse_game(event: dict, team: str) -> Game | None:
     )
 
 
-def fmt_time(t: dt.datetime) -> str:
-    h = t.hour % 12 or 12
-    return f"{h}{'' if t.minute == 0 else f':{t.minute:02d}'}{'A' if t.hour < 12 else 'P'}"
-
-
 def win_pct(rec: str) -> float:
     nums = [int(n) for n in re.findall(r"\d+", rec or "")][:3]
     if not nums:
@@ -201,28 +185,35 @@ def gameday_grid(g: Game, now: dt.datetime, tz, color: str = "green"):
 # ----------------------------------------------------------------- plugin ----
 class NFLPlugin(Plugin):
     name = "nfl"
+    title = "Eagles"
+    about = "NFL (ESPN data). Defaults follow the Eagles."
+    options = [
+        Opt("nfl_team", "PHI", "Team abbreviation"),
+        Opt("nfl_rivals", ["DAL", "NYG", "WSH"], "The rest of the division"),
+        Opt("nfl_label", "NFC EAST", ""),
+        Opt("nfl_color", "green", "Tile color"),
+        Opt("nfl_chant", "GO BIRDS!", "The win celebration"),
+        Opt("nfl_live_interval", 30.0, "Seconds between live-score checks", low=10),
+        Opt("nfl_frame_gap", 8.0, "Seconds between effect frames", low=0),
+        Opt("nfl_show_clock", True, "Show the game clock on the live score"),
+    ]
     default_interval = 900   # watch cadence on non-game days; speeds up automatically
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        o = self.settings.opt
-        self.team = str(o("nfl_team", "PHI")).upper()
-        self.rivals = [r.strip().upper() for r in str(o("nfl_rivals", "DAL,NYG,WSH")).split(",") if r.strip()]
-        self.label = str(o("nfl_label", "NFC EAST")).upper()
-        self.color = str(o("nfl_color", "green")).lower()
-        self.chant = str(o("nfl_chant", "GO BIRDS!")).upper()
-        self.live_interval = float(o("nfl_live_interval", 30))
-        self.frame_gap = float(o("nfl_frame_gap", 8))
-        self.show_clock = self.settings.opt_bool("nfl_show_clock", True)
+        self.team = self.get("nfl_team").upper()
+        self.rivals = [r.upper() for r in self.get("nfl_rivals")]
+        self.label = self.get("nfl_label").upper()
+        self.color = self.get("nfl_color").lower()
+        self.chant = self.get("nfl_chant").upper()
+        self.live_interval = self.get("nfl_live_interval")
+        self.frame_gap = self.get("nfl_frame_gap")
+        self.show_clock = self.get("nfl_show_clock")
         self._sleep = self.interval
-        self._i = 0
 
-    # -- plumbing (tests override _get and _now) --
+    # -- plumbing (tests override _get and now) --
     def next_sleep(self) -> float:
         return self._sleep
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(dt.timezone.utc)
 
     async def _get(self, path: str, params: dict | None = None, ttl: float = 0):
         return await self.fetch_json(BASE + path, params, ttl)
@@ -277,7 +268,7 @@ class NFLPlugin(Plugin):
     # -- for the morning summary --
     async def headline(self) -> tuple[str, int | None, str] | None:
         """('today'|'result'|'live', None, text) or ('next', days, label)."""
-        now = self._now()
+        now = self.now()
         tz = self.settings.zone
         games = await self._games()
         for g in games:
@@ -297,7 +288,7 @@ class NFLPlugin(Plugin):
 
     # -- watch: things that can't wait --
     async def watch(self):
-        now = self._now()
+        now = self.now()
         games = await self._games()
         g = self._focus(games, now)
         if not g:
@@ -316,7 +307,7 @@ class NFLPlugin(Plugin):
 
     # -- build: rotation screens --
     async def build(self):
-        now = self._now()
+        now = self.now()
         games = await self._games()
         g = self._focus(games, now)
         if g and g.state == "pre":
@@ -325,8 +316,7 @@ class NFLPlugin(Plugin):
             return live_grid(await self._refresh(g), self.color, self.show_clock)
         nxt = next((x for x in games if x.state == "pre" and x.start > now), None)
         for _ in range(3):
-            screen = ("countdown", "standings", "rivals")[self._i % 3]
-            self._i += 1
+            screen = ("countdown", "standings", "rivals")[self.next_turn() % 3]
             out = await getattr(self, f"_{screen}")(nxt, now)
             if out is not None:
                 return out
@@ -337,7 +327,7 @@ class NFLPlugin(Plugin):
         if gained >= 6:
             return [(effects.solid(c), T("curtain")), (effects.framed(f"TOUCHDOWN!\n{name}!", c, "white"), T("wave"))]
         if gained == 3:
-            return [(effects.framed(f"FIELD GOAL!\nIT'S GOOD!", c, "white"), T("wave"))]
+            return [(effects.framed("FIELD GOAL!\nIT'S GOOD!", c, "white"), T("wave"))]
         if gained == 2:
             return [(effects.framed(f"2 POINTS!\n{self.chant}", c, "white"), T("wave"))]
         return []  # extra point: just update the score
