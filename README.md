@@ -393,6 +393,15 @@ entities you list, and an interrupt when one changes into a state you name
 (`VBHUB_HA_ALERTS=cover.garage_door=open:GARAGE IS OPEN`). **goodnews** and **science** — a
 headline from the Good News Network and from ScienceDaily, never the same one twice.
 
+**flights** — Delta One fares 2 to 4 weeks out to Europe (London, Paris, Amsterdam, Dublin,
+Lisbon, Barcelona) and Hawaii (Maui, Honolulu, Kona), from Google Flights through SerpApi (free
+key). For each city it finds the cheapest dates for a 7-night stay, then checks the actual
+flights and keeps only itineraries where every flight over three hours is Delta One (Delta-operated
+and lie-flat); Delta's domestic First recliners, on most Hawaii flights, are left out. A list,
+cheapest first, then the best deal's route, stops, dates and price level. Checks are spaced to stay
+inside your SerpApi plan (every three days for nine cities on the free plan).
+`VBHUB_FLIGHTS_DELTA_ONE=all` keeps only itineraries that are Delta One end to end, mostly nonstops.
+
 ## Monitoring
 The hub checks the board every 5 minutes and tracks every source. After 3 failures in a row
 (`VBHUB_ALERT_AFTER_FAILURES`) it sends a phone alert, and another when it recovers.
@@ -408,7 +417,9 @@ Smoker-ready and pit alerts use the same channels. Problems also show in the pan
 sudo /opt/vbhub/scripts/update.sh                       # on the Pi
 ssh pi@raspberrypi.local sudo /opt/vbhub/scripts/update.sh     # from any computer, over SSH
 ```
-It backs up, pulls, reinstalls, restarts, and checks `/health`. If the hub doesn't come back
+It backs up, then lists the new commits and asks before installing them; with `VBHUB_UPDATE_TRUST`
+set to your GitHub commit email, it refuses commits from anyone else. Then it pulls, reinstalls,
+restarts, and checks `/health`. If the hub doesn't come back
 healthy within 20 seconds, it rolls back to the previous version automatically.
 
 Backups run nightly at 3:30 (`vbhub-backup.timer`) and before every update. Each one holds
