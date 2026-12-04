@@ -9,10 +9,6 @@
 
 From the MTA's published schedule (GTFS, free, no key), downloaded weekly to the hub's data folder
 and boiled down to the one station. No live delays: this is the timetable.
-
-  VBHUB_TRAIN_STATION=Crestwood        a stop name in the feed
-  VBHUB_TRAIN_LINE=HARLEM LINE         the label on the bottom row
-  VBHUB_TRAIN_GTFS_URL=https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip
 """
 from __future__ import annotations
 
@@ -27,6 +23,8 @@ import zipfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from ..fmt import clock_long as clock
+from ..options import Opt
 from ..render import render_lines
 from .base import Plugin
 
@@ -141,10 +139,6 @@ def next_trains(index: dict, now: dt.datetime) -> dict:
     return found
 
 
-def clock(t: dt.datetime) -> str:
-    return f"{t.hour % 12 or 12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
-
-
 def station_grid(station: str, line: str, now: dt.datetime, found: dict):
     now = now.astimezone(NY)
     short = clock(now).replace(" AM", "A").replace(" PM", "P")
@@ -163,12 +157,19 @@ def station_grid(station: str, line: str, now: dt.datetime, found: dict):
 
 class MetroNorthPlugin(Plugin):
     name = "metronorth"
+    title = "Metro-North"
+    about = "Metro-North departures from one station (the MTA's published timetable, no key)"
+    options = [
+        Opt("train_station", "Crestwood", "A stop name in the feed"),
+        Opt("train_line", "HARLEM LINE", "The label on the bottom row"),
+        Opt("train_gtfs_url", GTFS_URL, "", advanced=True),
+    ]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.station = str(self.settings.opt("train_station", "Crestwood"))
-        self.line = str(self.settings.opt("train_line", "HARLEM LINE"))
-        self.url = str(self.settings.opt("train_gtfs_url", GTFS_URL))
+        self.station = self.get("train_station")
+        self.line = self.get("train_line")
+        self.url = self.get("train_gtfs_url")
         self.folder = Path(self.settings.db_path).resolve().parent
         self._index: dict | None = None
         self._retry_at = 0.0
@@ -176,9 +177,6 @@ class MetroNorthPlugin(Plugin):
     @property
     def _cache(self) -> Path:
         return self.folder / f"metronorth-{self.station.lower().replace(' ', '-')}.json"
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(NY)
 
     async def index(self) -> dict:
         path = self._cache
@@ -204,5 +202,5 @@ class MetroNorthPlugin(Plugin):
 
     async def build(self):
         idx = await self.index()
-        now = self._now()
+        now = self.now().astimezone(NY)
         return station_grid(idx["station"], self.line, now, next_trains(idx, now))
