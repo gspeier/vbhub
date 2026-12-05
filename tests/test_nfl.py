@@ -38,12 +38,12 @@ def team(name, rank, rec):
 class FakeNFL(NFLPlugin):
     def __init__(self):
         super().__init__(Settings(plugins=["nfl"]), None, Store(":memory:"))
-        self.now = dt.datetime(2026, 12, 1, 18, tzinfo=UTC)
+        self.clock = dt.datetime(2026, 12, 1, 18, tzinfo=UTC)
         self.game = event("401", KICK, "pre")
         self.week = []
 
-    def _now(self):
-        return self.now
+    def now(self):
+        return self.clock
 
     async def _get(self, path, params=None, ttl=0):
         if path.endswith("/schedule"):
@@ -86,19 +86,19 @@ def test_rotation_on_off_days():
 def test_full_game_day():
     p = FakeNFL()
     # Game-day morning: checkerboard effect once (watch), game-day screen in the rotation (build)
-    p.now = dt.datetime(2026, 12, 6, 15, tzinfo=UTC)
+    p.clock = dt.datetime(2026, 12, 6, 15, tzinfo=UTC)
     m = p.watch_now()
     assert "GAME DAY!" in txt(m) and "KICKOFF 3:25P FOX" in txt(m) and "IN 6H 25M" in txt(m)
     assert len(m.frames) == 1 and m.priority == 40
     assert p.watch_now() is None
     assert "GAME DAY!" in txt(p.run())
     # 10 minutes before kickoff: takes over the board
-    p.now = dt.datetime(2026, 12, 6, 21, 15, tzinfo=UTC)
+    p.clock = dt.datetime(2026, 12, 6, 21, 15, tzinfo=UTC)
     m = p.watch_now()
     assert m.priority == 70 and m.hold_priority == 60 and p.next_sleep() == 60
 
     # Kickoff
-    p.now = dt.datetime(2026, 12, 6, 21, 30, tzinfo=UTC)
+    p.clock = dt.datetime(2026, 12, 6, 21, 30, tzinfo=UTC)
     p.game = event("401", KICK, "in", 0, 0, 1, "15:00", "In Progress")
     m = p.watch_now()
     assert "KICKOFF!" in grid_to_text(m.frames[0][0]) and p.next_sleep() == 30
@@ -119,7 +119,7 @@ def test_full_game_day():
     assert "HALFTIME" in txt(p.watch_now())
 
     # Final: win sequence once, then nothing more from watch
-    p.now = dt.datetime(2026, 12, 7, 0, 40, tzinfo=UTC)
+    p.clock = dt.datetime(2026, 12, 7, 0, 40, tzinfo=UTC)
     p.game = event("401", KICK, "post", 24, 17, 4, "0:00", "Final", winner=True)
     m = p.watch_now()
     assert "FINAL" in txt(m) and "EAGLES WIN!" in txt(m) and m.priority == 90 and len(m.frames) == 3
@@ -130,7 +130,7 @@ def test_full_game_day():
 
 def test_loss_is_quiet():
     p = FakeNFL()
-    p.now = dt.datetime(2026, 12, 7, 0, 40, tzinfo=UTC)
+    p.clock = dt.datetime(2026, 12, 7, 0, 40, tzinfo=UTC)
     p.game = event("401", KICK, "post", 13, 20, 4, "0:00", "Final", winner=False)
     m = p.watch_now()
     assert m.frames == [] and m.priority == 50 and "WIN" not in txt(m)
