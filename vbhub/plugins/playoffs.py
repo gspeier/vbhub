@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import logging
 
-from ..fmt import clock as fmt_time, parse_time
+from ..fmt import parse_time
 from ..options import Opt
 from ..render import lr, render_lines
 from .base import Plugin, Screens
-from .teams import SITE, _score
+from .sports import SITE, score, when
 
 log = logging.getLogger("vbhub.playoffs")
 
@@ -60,9 +60,8 @@ def game_row(ev: dict, tz) -> tuple[str, str] | None:
     st = (comp.get("status") or {}).get("type") or {}
     state = st.get("state")
     if state == "pre":
-        local = parse_time(ev.get("date") or comp.get("date")).astimezone(tz)
-        return str(ev.get("id")), lr(f"{a:<4} -  {h}", f"{local:%a} {fmt_time(local)}".upper())
-    sa, sh = _score(away), _score(home)
+        return str(ev.get("id")), lr(f"{a:<4} -  {h}", when(parse_time(ev.get("date") or comp.get("date")), tz))
+    sa, sh = score(away), score(home)
     right = "F" if state == "post" else str(st.get("shortDetail") or "").upper().split(" - ")[-1][:5]
     return str(ev.get("id")), lr(f"{a:<4}{sa:>3}  {h:<4}{sh:>3}", right)
 

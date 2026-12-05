@@ -18,13 +18,11 @@ import datetime as dt
 import logging
 from dataclasses import dataclass
 
-from ..fmt import clock as fmt_time, parse_time
 from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import PRIORITIES, Message
-from .base import Plugin
+from .sports import SITE, Game, SportsPlugin, espn_game, score_rows, when
 
-SITE = "https://site.api.espn.com/apis/site/v2/sports/"
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/"
 log = logging.getLogger("vbhub.teams")
 
@@ -61,89 +59,26 @@ def parse_teams(spec: str) -> list[Team]:
 
 
 @dataclass
-class Match:
-    id: str
-    start: dt.datetime
-    state: str          # pre | in | post
-    detail: str         # ESPN's short status: "2ND 12:41", "HALFTIME", "FINAL/OT", "67'"
-    us: str
-    us_name: str
-    us_score: int
-    opp: str
-    opp_name: str
-    opp_score: int
-    home: bool
-    won: bool | None
-    broadcast: str = ""
+class Match(Game):
+    detail: str = ""        # ESPN's short status: "2ND 12:41", "HALFTIME", "FINAL/OT", "67'"
     series: str = ""
 
-    @property
-    def vs(self) -> str:
-        return "VS" if self.home else "@"
-
-    @property
-    def result(self) -> str:
-        if self.won is True:
-            return "W"
-        if self.won is False and self.us_score != self.opp_score:
-            return "L"
-        if self.us_score == self.opp_score:
-            return "D" if self.state == "post" else "T"
-        return "W" if self.us_score > self.opp_score else "L"
-
-
-def _score(c: dict) -> int:
-    s = c.get("score")
-    if isinstance(s, dict):
-        s = s.get("displayValue", s.get("value"))
-    try:
-        return int(float(s))
-    except (TypeError, ValueError):
-        return 0
-
-
-def _is(c: dict, key: str) -> bool:
-    t = c.get("team") or {}
-    return key in (str(t.get("abbreviation", "")).upper(), str(t.get("id", "")), str(c.get("id", "")))
-
-
-def _name(c: dict) -> str:
-    t = c.get("team") or {}
-    return str(t.get("shortDisplayName") or t.get("name") or t.get("abbreviation") or "").upper()
+    draw = "D"
 
 
 def parse_match(ev: dict, key: str) -> Match | None:
-    comp = (ev.get("competitions") or [{}])[0]
-    cs = comp.get("competitors") or []
-    me = next((c for c in cs if _is(c, key)), None)
-    other = next((c for c in cs if c is not me), None)
-    when = ev.get("date") or comp.get("date")
-    if not me or not other or not when:
+    got = espn_game(ev, key)
+    if not got:
         return None
+    fields, comp = got
     st = (comp.get("status") or ev.get("status") or {}).get("type") or {}
-    bc = ""
-    for b in comp.get("broadcasts") or []:
-        bc = str((b.get("media") or {}).get("shortName") or (b.get("names") or [""])[0] or "")
-        if bc:
-            break
-    return Match(id=str(ev.get("id") or comp.get("id")), start=parse_time(when), state=str(st.get("state") or "pre"),
-                 detail=str(st.get("shortDetail") or st.get("description") or "").upper(),
-                 us=str((me.get("team") or {}).get("abbreviation", key)).upper(), us_name=_name(me),
-                 us_score=_score(me), opp=str((other.get("team") or {}).get("abbreviation", "")).upper(),
-                 opp_name=_name(other), opp_score=_score(other), home=me.get("homeAway") == "home",
-                 won=me.get("winner") if isinstance(me.get("winner"), bool) else None,
-                 broadcast=bc.upper(), series=str((comp.get("series") or {}).get("summary") or "").upper())
+    return Match(**fields, detail=str(st.get("shortDetail") or st.get("description") or "").upper(),
+                 series=str((comp.get("series") or {}).get("summary") or "").upper())
 
 
 # ---------------------------------------------------------------- screens ----
-def _rows(m: Match, color: str) -> list[str]:
-    us = lr(f"{{{color}}} {m.us_name}", str(m.us_score))
-    them = lr(f"{{white}} {m.opp_name}", str(m.opp_score))
-    return [them, us] if m.home else [us, them]          # away team on top
-
-
 def live_grid(t: Team, m: Match, head: str | None = None):
-    lines = [head or LEAGUES.get(t.league, t.league.split("/")[-1].upper())] + _rows(m, t.color)
+    lines = [head or LEAGUES.get(t.league, t.league.split("/")[-1].upper())] + score_rows(m, t.color)
     lines += ["", m.detail[:22], m.series[:22] or (f"ON {m.broadcast}"[:22] if m.broadcast else "")]
     return render_lines(lines).grid
 
@@ -151,12 +86,7 @@ def live_grid(t: Team, m: Match, head: str | None = None):
 def final_grid(t: Team, m: Match, name: str):
     head = "FINAL" + ("/OT" if "OT" in m.detail else "/SO" if "SO" in m.detail else "")
     tail = f"{name} WIN!" if m.result == "W" else ""
-    return render_lines([head] + _rows(m, t.color) + ["", tail, m.series[:22]]).grid
-
-
-def _when(t: dt.datetime, tz) -> str:
-    local = t.astimezone(tz)
-    return f"{local:%a} {fmt_time(local)}".upper()
+    return render_lines([head] + score_rows(m, t.color) + ["", tail, m.series[:22]]).grid
 
 
 def short_standing(text: str) -> str:
@@ -174,7 +104,7 @@ def team_grid(t: Team, name: str, record: str, standing: str, last: Match | None
     if last:
         lines.append(lr(f"LAST  {last.result} {last.us_score}-{last.opp_score}", f"{last.vs} {last.opp}"))
     if nxt:
-        lines.append(lr(f"NEXT  {_when(nxt.start, tz)}", f"{nxt.vs} {nxt.opp}"))
+        lines.append(lr(f"NEXT  {when(nxt.start, tz)}", f"{nxt.vs} {nxt.opp}"))
         if nxt.broadcast:
             lines.append(f"ON {nxt.broadcast}"[:22])
     return render_lines(lines, align="left").grid
@@ -206,7 +136,7 @@ def parse_table(data: dict) -> list[tuple[int, str, int, int]]:
 
 
 # ----------------------------------------------------------------- plugin ----
-class TeamsPlugin(Plugin):
+class TeamsPlugin(SportsPlugin):
     name = "teams"
     title = "Teams"
     about = "More teams (ESPN, no key)"
@@ -225,10 +155,6 @@ class TeamsPlugin(Plugin):
         self.teams = parse_teams(self.get("teams"))
         self.tables = [x.lower() for x in self.get("tables")]
         self.live_interval = self.get("teams_live_interval")
-        self._sleep = self.interval
-
-    def next_sleep(self) -> float:
-        return self._sleep
 
     async def _get(self, url: str, params: dict | None = None, ttl: float = 0):
         return await self.fetch_json(url, params, ttl)
@@ -297,11 +223,9 @@ class TeamsPlugin(Plugin):
         return None
 
     def _moment(self, t: Team, m: Match, name: str) -> Message | None:
-        key = f"game:{t.league}:{m.id}"
-        prev = self.kv(key)
         if m.state == "post":
             return self._win(t, m, name)
-        self.kv_set(key, {"us": m.us_score})
+        prev = self.last_score(f"game:{t.league}:{m.id}", m)
         if prev is None or m.us_score <= int(prev.get("us", 0)) or t.sport == "basketball":
             return None
         word = {"hockey": "GOAL!", "soccer": "GOAL!", "football": "TOUCHDOWN!" if m.us_score - int(prev["us"]) >= 6
@@ -310,10 +234,8 @@ class TeamsPlugin(Plugin):
                        ttl_seconds=180, key=f"teams:{t.key}", animation="fireworks" if word != "SCORE!" else None)
 
     def _win(self, t: Team, m: Match, name: str) -> Message | None:
-        key = f"final:{t.league}:{m.id}"
-        if m.state != "post" or self.kv(key):
+        if m.state != "post" or not self.once(f"final:{t.league}:{m.id}"):
             return None
-        self.kv_set(key, True)
         if m.result != "W":
             return None                                           # a loss just shows in the rotation
         return Message(grid=final_grid(t, m, name), priority=PRIORITIES["high"], hold_seconds=900, hold_priority=20,
