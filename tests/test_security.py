@@ -1,7 +1,6 @@
 """Attack attempts that must fail. Each one corresponds to a finding from the security review."""
 import asyncio
 import json
-import time
 
 import httpx
 import pytest
@@ -77,7 +76,7 @@ def test_security_headers(client):
 
 
 def test_unknown_key_ids_cannot_force_repeated_downloads():
-    from test_family_access import TEAM, AUD, jwks, token
+    from test_family import AUD, TEAM, jwks, token
     fetches = []
 
     def handler(req):
