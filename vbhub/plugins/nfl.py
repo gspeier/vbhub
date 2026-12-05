@@ -19,13 +19,13 @@ import re
 from dataclasses import dataclass
 
 from .. import effects
-from ..fmt import clock as fmt_time, parse_time
+from ..fmt import clock
 from ..options import Opt
 from ..render import countdown_grid, lr, render_lines
 from ..scheduler import PRIORITIES, Message
-from .base import Plugin
+from .sports import SITE, Game, SportsPlugin, espn_game, is_team, score_rows, when
 
-BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl"
+BASE = SITE + "football/nfl"
 log = logging.getLogger("vbhub.nfl")
 
 LIVE_PRIORITY = 70        # above rotation and game-day screens, below manual messages
@@ -34,92 +34,32 @@ EFFECT_PRIORITY = 95
 
 
 # ---------------------------------------------------------------- parsing ----
-
-
-def _score(c: dict) -> int:
-    s = c.get("score")
-    if isinstance(s, dict):
-        s = s.get("displayValue", s.get("value"))
-    try:
-        return int(float(s))
-    except (TypeError, ValueError):
-        return 0
-
-
-def _broadcast(comp: dict) -> str:
-    for b in comp.get("broadcasts") or []:
-        if b.get("names"):
-            return str(b["names"][0])
-        media = b.get("media") or {}
-        if media.get("shortName"):
-            return str(media["shortName"])
-    return ""
-
-
-def _team_name(c: dict) -> str:
-    t = c.get("team") or {}
-    return str(t.get("shortDisplayName") or t.get("name") or t.get("abbreviation") or "").upper()
-
-
 @dataclass
-class Game:
-    id: str
-    start: dt.datetime
-    state: str              # pre | in | post
-    description: str        # "In Progress", "Halftime", "End of Period", "Final", ...
-    us: str
-    us_name: str
-    us_score: int
-    opp: str
-    opp_name: str
-    opp_score: int
-    home: bool
-    period: int
-    clock: str
-    down_text: str
-    red_zone: bool
-    possession: str | None  # "us" | "opp" | None
-    broadcast: str
-    us_winner: bool | None
-
-    @property
-    def vs(self) -> str:
-        return "VS" if self.home else "@"
-
-    @property
-    def result(self) -> str:
-        if self.us_winner is True or (self.us_winner is None and self.us_score > self.opp_score):
-            return "W"
-        if self.us_score == self.opp_score:
-            return "T"
-        return "L"
+class NFLGame(Game):
+    description: str = ""   # "In Progress", "Halftime", "End of Period", "Final", ...
+    period: int = 0
+    clock: str = ""
+    down_text: str = ""
+    red_zone: bool = False
+    possession: str = ""    # "us" | "opp" | "" (nobody, or not known)
 
 
-def parse_game(event: dict, team: str) -> Game | None:
-    comp = (event.get("competitions") or [{}])[0]
-    comps = comp.get("competitors") or []
-    me = next((c for c in comps if str((c.get("team") or {}).get("abbreviation", "")).upper() == team.upper()), None)
-    other = next((c for c in comps if c is not me), None)
-    if not me or not other or not event.get("date"):
+def parse_game(event: dict, team: str) -> NFLGame | None:
+    got = espn_game(event, team)
+    if not got:
         return None
+    fields, comp = got
     status = comp.get("status") or event.get("status") or {}
-    st = status.get("type") or {}
     sit = comp.get("situation") or {}
     poss = str(sit.get("possession") or "")
-    my_id = str((me.get("team") or {}).get("id") or me.get("id") or "")
-    opp_id = str((other.get("team") or {}).get("id") or other.get("id") or "")
-    possession = "us" if poss and poss == my_id else "opp" if poss and poss == opp_id else None
-    return Game(
-        id=str(event.get("id")), start=parse_time(event["date"]),
-        state=str(st.get("state") or "pre"), description=str(st.get("description") or ""),
-        us=team.upper(), us_name=_team_name(me), us_score=_score(me),
-        opp=str((other.get("team") or {}).get("abbreviation", "")).upper(), opp_name=_team_name(other),
-        opp_score=_score(other), home=me.get("homeAway") == "home",
-        period=int(status.get("period") or 0), clock=str(status.get("displayClock") or ""),
-        down_text=str(sit.get("downDistanceText") or ""), red_zone=bool(sit.get("isRedZone")),
-        possession=possession, broadcast=_broadcast(comp),
-        us_winner=me.get("winner") if isinstance(me.get("winner"), bool) else None,
-    )
+    ball = ""
+    for c in comp.get("competitors") or []:
+        if poss and poss == str((c.get("team") or {}).get("id") or c.get("id") or ""):
+            ball = "us" if is_team(c, team) else "opp"
+    return NFLGame(**fields, description=str((status.get("type") or {}).get("description") or ""),
+                   period=int(status.get("period") or 0), clock=str(status.get("displayClock") or ""),
+                   down_text=str(sit.get("downDistanceText") or ""), red_zone=bool(sit.get("isRedZone")),
+                   possession=ball)
 
 
 def win_pct(rec: str) -> float:
@@ -132,18 +72,8 @@ def win_pct(rec: str) -> float:
 
 
 # ---------------------------------------------------------------- screens ----
-def _team_row(name: str, score: int, tile: str, has_ball: bool) -> str:
-    return lr(f"{{{tile}}} {name}", f"{score} " + ("{yellow}" if has_ball else " "))
-
-
-def _rows(g: Game, color: str, show_ball: bool) -> tuple[str, str]:
-    us = _team_row(g.us_name, g.us_score, color, show_ball and g.possession == "us")
-    opp = _team_row(g.opp_name, g.opp_score, "white", show_ball and g.possession == "opp")
-    return (opp, us) if g.home else (us, opp)   # away team on top
-
-
-def live_grid(g: Game, color: str = "green", show_clock: bool = True):
-    away, home = _rows(g, color, True)
+def live_grid(g: NFLGame, color: str = "green", show_clock: bool = True):
+    away, home = score_rows(g, color, ball=g.possession)
     desc = g.description.upper()
     if "HALF" in desc:
         status = "HALFTIME"
@@ -156,19 +86,19 @@ def live_grid(g: Game, color: str = "green", show_clock: bool = True):
     if g.red_zone:
         extra = "{red}{red}{red} RED ZONE {red}{red}{red}"
     else:
-        extra = f"ON {g.broadcast.upper()}" if g.broadcast else ""
+        extra = f"ON {g.broadcast}" if g.broadcast else ""
     return render_lines([away, home, "", status, g.down_text.upper(), extra]).grid
 
 
-def final_grid(g: Game, color: str = "green", chant: str = "GO BIRDS!"):
-    away, home = _rows(g, color, False)
+def final_grid(g: NFLGame, color: str = "green", chant: str = "GO BIRDS!"):
+    away, home = score_rows(g, color, ball="")
     head = "FINAL/OT" if g.period > 4 else "FINAL"
     if g.result == "W":
         return render_lines([head, away, home, "", f"{g.us_name} WIN! {chant}", effects.stripe(color, "white")]).grid
     return render_lines([head, away, home, "", "TIE GAME" if g.result == "T" else "", ""]).grid
 
 
-def gameday_grid(g: Game, now: dt.datetime, tz, color: str = "green"):
+def gameday_grid(g: NFLGame, now: dt.datetime, tz, color: str = "green"):
     local = g.start.astimezone(tz)
     mins = (g.start - now).total_seconds() / 60
     if mins > 60:
@@ -177,13 +107,13 @@ def gameday_grid(g: Game, now: dt.datetime, tz, color: str = "green"):
         until = f"IN {int(mins)} MIN"
     else:
         until = "ANY MINUTE NOW"
-    kick = f"KICKOFF {fmt_time(local)} {g.broadcast.upper()}".strip()
+    kick = f"KICKOFF {clock(local)} {g.broadcast}".strip()
     return render_lines([effects.stripe(color, "white"), "GAME DAY!", f"{g.us_name} {g.vs} {g.opp_name}",
                          kick, until, effects.stripe(color, "white", 1)]).grid
 
 
 # ----------------------------------------------------------------- plugin ----
-class NFLPlugin(Plugin):
+class NFLPlugin(SportsPlugin):
     name = "nfl"
     title = "Eagles"
     about = "NFL (ESPN data). Defaults follow the Eagles."
@@ -209,25 +139,14 @@ class NFLPlugin(Plugin):
         self.live_interval = self.get("nfl_live_interval")
         self.frame_gap = self.get("nfl_frame_gap")
         self.show_clock = self.get("nfl_show_clock")
-        self._sleep = self.interval
 
     # -- plumbing (tests override _get and now) --
-    def next_sleep(self) -> float:
-        return self._sleep
-
     async def _get(self, path: str, params: dict | None = None, ttl: float = 0):
         return await self.fetch_json(BASE + path, params, ttl)
 
-    def _kv(self, key, default=None):
-        return self.store.kv_get(key, default) if self.store else default
-
-    def _kvset(self, key, value):
-        if self.store:
-            self.store.kv_set(key, value)
-
     # -- data --
-    async def _games(self) -> list[Game]:
-        games: dict[str, Game] = {}
+    async def _games(self) -> list[NFLGame]:
+        games: dict[str, NFLGame] = {}
         for season_type in (2, 3):  # regular season, postseason
             try:
                 data = await self._get(f"/teams/{self.team.lower()}/schedule", {"seasontype": season_type}, ttl=3600)
@@ -240,7 +159,7 @@ class NFLPlugin(Plugin):
                     games[g.id] = g
         return sorted(games.values(), key=lambda g: g.start)
 
-    def _focus(self, games: list[Game], now: dt.datetime) -> Game | None:
+    def _focus(self, games: list[NFLGame], now: dt.datetime) -> NFLGame | None:
         tz = self.settings.zone
         today = now.astimezone(tz).date()
         for g in games:
@@ -253,7 +172,7 @@ class NFLPlugin(Plugin):
                 return g
         return None
 
-    async def _refresh(self, g: Game) -> Game:
+    async def _refresh(self, g: NFLGame) -> NFLGame:
         """Live details (clock, possession, down & distance) come from the scoreboard."""
         try:
             data = await self._get("/scoreboard", ttl=0 if g.state == "in" else 60)
@@ -278,12 +197,11 @@ class NFLPlugin(Plugin):
             if g.state == "post" and dt.timedelta(0) <= now - g.start <= dt.timedelta(hours=20):
                 return ("result", None, f"{g.us_name} {'WON' if g.result == 'W' else 'LOST' if g.result == 'L' else 'TIED'} {g.us_score}-{g.opp_score}")
             if g.state == "pre" and local.date() == now.astimezone(tz).date():
-                return ("today", None, f"{g.us_name} {g.vs} {g.opp} {fmt_time(local)}")
+                return ("today", None, f"{g.us_name} {g.vs} {g.opp} {clock(local)}")
         nxt = next((x for x in games if x.state == "pre" and x.start > now), None)
         if nxt:
             days = (nxt.start.astimezone(tz).date() - now.astimezone(tz).date()).days
-            local = nxt.start.astimezone(tz)
-            return ("next", days, f"{nxt.us_name} {nxt.vs} {nxt.opp}", f"{local:%a} {fmt_time(local)}".upper())
+            return ("next", days, f"{nxt.us_name} {nxt.vs} {nxt.opp}", when(nxt.start, tz))
         return None
 
     # -- watch: things that can't wait --
@@ -332,9 +250,8 @@ class NFLPlugin(Plugin):
             return [(effects.framed(f"2 POINTS!\n{self.chant}", c, "white"), T("wave"))]
         return []  # extra point: just update the score
 
-    def _live(self, g: Game) -> Message:
-        key = f"nfl:game:{g.id}"
-        prev = self._kv(key)
+    def _live(self, g: NFLGame) -> Message:
+        prev = self.last_score(f"game:{g.id}", g, "in")
         frames: list = []
         anim = None
         if (prev is None and g.us_score + g.opp_score == 0 and g.period <= 1) or (prev and prev.get("state") == "pre"):
@@ -344,19 +261,16 @@ class NFLPlugin(Plugin):
             gained = g.us_score - int(prev.get("us", 0))
             frames = self._score_frames(gained, g.us_name)
             anim = "fireworks" if gained >= 6 else None
-        self._kvset(key, {"state": "in", "us": g.us_score, "opp": g.opp_score})
         return Message(grid=live_grid(g, self.color, self.show_clock),
                        priority=EFFECT_PRIORITY if frames else LIVE_PRIORITY,
                        hold_seconds=self.live_interval * 4, hold_priority=LIVE_HOLD_FLOOR,
                        ttl_seconds=self.live_interval * 2, frames=frames, frame_gap=self.frame_gap,
                        animation=anim)
 
-    def _final(self, g: Game) -> Message | None:
-        key = f"nfl:final:{g.id}"
-        if self._kv(key):
+    def _final(self, g: NFLGame) -> Message | None:
+        if not self.once(f"final:{g.id}"):
             return None  # already shown; fall back to the rotation (standings now include it)
-        self._kvset(key, True)
-        self._kvset(f"nfl:game:{g.id}", {"state": "post", "us": g.us_score, "opp": g.opp_score})
+        self.last_score(f"game:{g.id}", g, "post")
         grid = final_grid(g, self.color, self.chant)
         if g.result == "W":
             spelled = "-".join(g.us_name.replace(" ", ""))
@@ -370,31 +284,30 @@ class NFLPlugin(Plugin):
                            animation="confetti")
         return Message(grid=grid, priority=PRIORITIES["normal"], hold_seconds=1800, hold_priority=20)
 
-    def _gameday_alert(self, g: Game, now: dt.datetime, mins: float) -> Message | None:
-        if self._kv(f"nfl:game:{g.id}") is None:
-            self._kvset(f"nfl:game:{g.id}", {"state": "pre", "us": 0, "opp": 0})
+    def _gameday_alert(self, g: NFLGame, now: dt.datetime, mins: float) -> Message | None:
+        if self.kv(f"game:{g.id}") is None:
+            self.kv_set(f"game:{g.id}", {"state": "pre", "us": 0, "opp": 0})
         grid = gameday_grid(g, now, self.settings.zone, self.color)
         if mins <= 15:
             return Message(grid=grid, priority=LIVE_PRIORITY, hold_seconds=180, hold_priority=LIVE_HOLD_FLOOR)
-        if not self._kv(f"nfl:gameday:{g.id}"):
-            self._kvset(f"nfl:gameday:{g.id}", True)
+        if self.once(f"gameday:{g.id}"):
             return Message(grid=grid, priority=40, frame_gap=self.frame_gap,
                            frames=[(effects.checker(self.color, "white"), effects.transition("diagonal"))],
                            transition=effects.transition("wave"))
         return None  # the rotation shows the game-day screen the rest of the day
 
-    async def _countdown(self, nxt: Game | None, now: dt.datetime):
+    async def _countdown(self, nxt: NFLGame | None, now: dt.datetime):
         if not nxt:
             return None
         tz = self.settings.zone
         local = nxt.start.astimezone(tz)
         days = (local.date() - now.astimezone(tz).date()).days
-        when = f"{local:%a %b} {local.day} {fmt_time(local)}".upper()
-        if nxt.broadcast and len(when) + 1 + len(nxt.broadcast) <= 22:
-            when += " " + nxt.broadcast.upper()
-        return countdown_grid(f"{nxt.us_name} {nxt.vs} {nxt.opp_name}", days, self.color, footer=when)
+        footer = f"{local:%a %b} {local.day} {clock(local)}".upper()
+        if nxt.broadcast and len(footer) + 1 + len(nxt.broadcast) <= 22:
+            footer += " " + nxt.broadcast
+        return countdown_grid(f"{nxt.us_name} {nxt.vs} {nxt.opp_name}", days, self.color, footer=footer)
 
-    async def _standings(self, nxt: Game | None, now: dt.datetime):
+    async def _standings(self, nxt: NFLGame | None, now: dt.datetime):
         rows = []
         for abbr in [self.team] + self.rivals:
             try:
@@ -417,17 +330,16 @@ class NFLPlugin(Plugin):
         for i, (rank, _, name, rec) in enumerate(rows, 1):
             lines.append(lr(f"{rank or i} {name}", rec))
         if nxt:
-            local = nxt.start.astimezone(self.settings.zone)
-            lines.append(lr(f"NEXT {nxt.vs} {nxt.opp}", f"{local:%a} {fmt_time(local)}".upper()))
+            lines.append(lr(f"NEXT {nxt.vs} {nxt.opp}", when(nxt.start, self.settings.zone)))
         return render_lines(lines[:6]).grid
 
-    async def _rivals(self, nxt: Game | None, now: dt.datetime):
+    async def _rivals(self, nxt: NFLGame | None, now: dt.datetime):
         try:
             data = await self._get("/scoreboard", ttl=300)
         except Exception as e:  # noqa: BLE001
             log.warning("scoreboard fetch failed: %s", e)
             return None
-        found: dict[str, Game] = {}
+        found: dict[str, NFLGame] = {}
         for ev in data.get("events") or []:
             for abbr in [self.team] + self.rivals:
                 g = parse_game(ev, abbr)
@@ -447,8 +359,7 @@ class NFLPlugin(Plugin):
             elif g.state == "in":
                 right = f"{g.us_score}-{g.opp_score} " + ("HALF" if "HALF" in g.description.upper() else f"Q{g.period}")
             else:
-                local = g.start.astimezone(tz)
-                right = f"{local:%a} {fmt_time(local)}".upper()
+                right = when(g.start, tz)
             rows.append((g.us_name, g.us, f"{g.vs} {g.opp}", right))
         # team names when every row fits, otherwise abbreviations for all
         names_fit = all(len(f"{n} {m}".strip()) + 1 + len(r) <= 22 for n, _, m, r in rows)

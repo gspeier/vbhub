@@ -15,11 +15,11 @@ import logging
 from dataclasses import dataclass
 
 from .. import effects
-from ..fmt import clock as fmt_time, parse_time
+from ..fmt import clock, parse_time
 from ..options import Opt
 from ..render import countdown_grid, lr, render_lines
 from ..scheduler import PRIORITIES, Message
-from .base import Plugin
+from .sports import Game, SportsPlugin, score_rows
 
 BASE = "https://statsapi.mlb.com/api/v1"
 log = logging.getLogger("vbhub.mlb")
@@ -27,43 +27,22 @@ REAL_GAMES = {"R", "F", "D", "L", "W", "C", "P"}   # regular season + postseason
 
 
 @dataclass
-class MGame:
-    id: str
-    start: dt.datetime
-    state: str              # pre | in | post
-    detailed: str
-    game_type: str
-    us: str
-    us_name: str
-    us_score: int
-    opp: str
-    opp_name: str
-    opp_score: int
-    home: bool
-    inning: int
-    half: str               # Top | Middle | Bottom | End
-    outs: int
-    balls: int
-    strikes: int
-    on_first: bool
-    on_second: bool
-    on_third: bool
-    us_winner: bool | None
-
-    @property
-    def vs(self) -> str:
-        return "VS" if self.home else "@"
+class MGame(Game):
+    detailed: str = ""
+    game_type: str = "R"
+    inning: int = 0
+    half: str = ""          # Top | Middle | Bottom | End
+    outs: int = 0
+    balls: int = 0
+    strikes: int = 0
+    on_first: bool = False
+    on_second: bool = False
+    on_third: bool = False
 
     @property
     def postponed(self) -> bool:
         d = self.detailed.lower()
         return "postponed" in d or "cancelled" in d or "suspended" in d
-
-    @property
-    def result(self) -> str:
-        if self.us_winner is True or (self.us_winner is None and self.us_score > self.opp_score):
-            return "W"
-        return "T" if self.us_score == self.opp_score else "L"
 
 
 def _side(t: dict) -> tuple[str, str, int, bool | None, str]:
@@ -95,18 +74,12 @@ def parse_mlb_game(g: dict, team: str) -> MGame | None:
         us=me[0], us_name=me[1], us_score=me[2], opp=other[0], opp_name=other[1], opp_score=other[2],
         home=is_home, inning=int(ls.get("currentInning") or 0), half=str(ls.get("inningState") or ""),
         outs=int(ls.get("outs") or 0), balls=int(ls.get("balls") or 0), strikes=int(ls.get("strikes") or 0),
-        on_first="first" in off, on_second="second" in off, on_third="third" in off, us_winner=me[3],
+        on_first="first" in off, on_second="second" in off, on_third="third" in off, won=me[3],
     )
 
 
-def _rows(g: MGame, color: str) -> tuple[str, str]:
-    us = lr(f"{{{color}}} {g.us_name}", f"{g.us_score}")
-    opp = lr(f"{{white}} {g.opp_name}", f"{g.opp_score}")
-    return (opp, us) if g.home else (us, opp)
-
-
 def live_grid(g: MGame, color: str = "blue"):
-    away, home = _rows(g, color)
+    away, home = score_rows(g, color)
     half = {"Top": "TOP", "Bottom": "BOT", "Middle": "MID", "End": "END"}.get(g.half, g.half.upper()[:3])
     inning = f"{half} {g.inning}"
     if g.half in ("Top", "Bottom"):
@@ -122,7 +95,7 @@ def live_grid(g: MGame, color: str = "blue"):
 
 
 def final_grid(g: MGame, color: str = "blue"):
-    away, home = _rows(g, color)
+    away, home = score_rows(g, color)
     head = f"FINAL/{g.inning}" if g.inning > 9 else "FINAL"
     if g.result == "W":
         return render_lines([head, away, home, "", f"{g.us_name} WIN!", effects.stripe(color, "white")]).grid
@@ -134,10 +107,10 @@ def gameday_grid(g: MGame, now: dt.datetime, tz, color: str = "blue"):
     mins = (g.start - now).total_seconds() / 60
     until = f"IN {int(mins // 60)}H {int(mins % 60)}M" if mins > 60 else f"IN {int(mins)} MIN" if mins > 1 else "PLAY BALL!"
     return render_lines([effects.stripe(color, "white"), "GAME DAY", f"{g.us_name} {g.vs} {g.opp_name}",
-                         f"FIRST PITCH {fmt_time(local)}", until, effects.stripe(color, "white", 1)]).grid
+                         f"FIRST PITCH {clock(local)}", until, effects.stripe(color, "white", 1)]).grid
 
 
-class MLBPlugin(Plugin):
+class MLBPlugin(SportsPlugin):
     name = "mlb"
     title = "Yankees"
     about = "MLB (MLB Stats API). Defaults follow the Yankees."
@@ -171,10 +144,6 @@ class MLBPlugin(Plugin):
         self.live_mode = self.get("mlb_live")
         self.live_interval = self.get("mlb_live_interval")
         self.frame_gap = self.get("mlb_frame_gap")
-        self._sleep = self.interval
-
-    def next_sleep(self) -> float:
-        return self._sleep
 
     async def _get(self, path: str, params: dict | None = None, ttl: float = 0):
         return await self.fetch_json(BASE + path, params, ttl)
@@ -240,7 +209,7 @@ class MLBPlugin(Plugin):
                 return ("result", None, f"{g.us_name} {'WON' if g.result == 'W' else 'LOST'} {g.us_score}-{g.opp_score}")
         for g in games:
             if g.state == "pre" and g.start.astimezone(tz).date() == now.astimezone(tz).date() and not g.postponed:
-                return ("today", None, f"{g.us_name} {g.vs} {g.opp} {fmt_time(g.start.astimezone(tz))}")
+                return ("today", None, f"{g.us_name} {g.vs} {g.opp} {clock(g.start.astimezone(tz))}")
         return None
 
     # -- watch --
@@ -266,8 +235,7 @@ class MLBPlugin(Plugin):
     async def _live(self, g: MGame) -> Message | None:
         if self.live_mode == "off":
             return None
-        prev = self.kv(f"game:{g.id}") or {"us": g.us_score, "opp": g.opp_score}
-        self.kv_set(f"game:{g.id}", {"us": g.us_score, "opp": g.opp_score})
+        prev = self.last_score(f"game:{g.id}", g) or {"us": g.us_score, "opp": g.opp_score}
         frames, anim = [], None
         if g.us_score > int(prev.get("us", 0)):
             kind, batter = await self._scoring_play(g.id)
@@ -293,9 +261,8 @@ class MLBPlugin(Plugin):
         return None
 
     def _final(self, g: MGame) -> Message | None:
-        if g.postponed or self.kv(f"final:{g.id}"):
+        if g.postponed or not self.once(f"final:{g.id}"):
             return None
-        self.kv_set(f"final:{g.id}", True)
         grid = final_grid(g, self.color)
         if g.result == "W":
             c = self.color
@@ -381,5 +348,5 @@ class MLBPlugin(Plugin):
                 half = "T" if g.half == "Top" else "B" if g.half == "Bottom" else "M"
                 lines.append(lr(g.us_name[:10], f"{g.us_score}-{g.opp_score} {half}{g.inning}"))
             else:
-                lines.append(lr(g.us_name[:10], f"{fmt_time(g.start.astimezone(tz))} {g.vs} {g.opp}"))
+                lines.append(lr(g.us_name[:10], f"{clock(g.start.astimezone(tz))} {g.vs} {g.opp}"))
         return render_lines(lines, align="left").grid
