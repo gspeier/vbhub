@@ -37,13 +37,13 @@ class FakeTeams(TeamsPlugin):
         monkeypatch.setenv("VBHUB_TEAMS", "hockey/nhl:MIN:green, soccer/eng.1:359:red:ARSENAL")
         monkeypatch.setenv("VBHUB_TABLES", "soccer/eng.1")
         super().__init__(Settings(plugins=["teams"]), None, Store(":memory:"))
-        self.now = dt.datetime(2026, 12, 3, 18, tzinfo=UTC)
+        self.clock = dt.datetime(2026, 12, 3, 18, tzinfo=UTC)
         self.games = [game("1", "2026-12-01T01:00Z", "post", 4, 2, "FINAL", winner=True),
                       game("2", "2026-12-06T01:00Z", "pre", us_home=False, b=("DAL", "Stars", "9"))]
         self.board = []
 
-    def _now(self):
-        return self.now
+    def now(self):
+        return self.clock
 
     async def _get(self, url, params=None, ttl=0):
         if "/nhl/teams/min/schedule" in url:
@@ -98,7 +98,7 @@ def test_goal_and_win_interrupt(monkeypatch):
     final = game("3", "2026-12-03T17:30Z", "post", 3, 1, "FINAL/OT", winner=True)
     p.games[-1] = final
     p.board = [final]
-    p.now = dt.datetime(2026, 12, 3, 20, 30, tzinfo=UTC)
+    p.clock = dt.datetime(2026, 12, 3, 20, 30, tzinfo=UTC)
     m = asyncio.run(p.watch())
     assert m.animation == "confetti" and "WILD WIN!" in grid_to_text(m.grid) and "FINAL/OT" in grid_to_text(m.grid)
     assert asyncio.run(p.watch()) is None                                # once
