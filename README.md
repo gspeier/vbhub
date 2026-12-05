@@ -396,13 +396,16 @@ entities you list, and an interrupt when one changes into a state you name
 (`VBHUB_HA_ALERTS=cover.garage_door=open:GARAGE IS OPEN`). **goodnews** and **science** — a
 headline from the Good News Network and from ScienceDaily, never the same one twice.
 
-**flights** — Delta One fares 2 to 8 weeks out to Europe (London, Paris, Amsterdam, Dublin,
-Lisbon, Barcelona) and Hawaii (Maui, Honolulu, Kona), from Google Flights through SerpApi (free
-key). For each city it finds the cheapest dates for a 7-night stay, then checks the actual
+**flights** — Delta One fares 2 to 8 weeks out, from Google Flights through SerpApi (free key), on
+three pages: **Asia** (Tokyo, Seoul, Shanghai, Manila), **Europe** (London, Paris, Amsterdam, Dublin,
+Lisbon, Barcelona) and **the islands** (Maui, Honolulu, Kona; Delta doesn't fly to Fiji or Tahiti).
+Change the cities with `VBHUB_FLIGHTS_ASIA`, `_EUROPE` and `_ISLANDS`; leave one blank to drop its
+page. For each city it finds the cheapest dates for a 7-night stay, then checks the actual
 flights and keeps only itineraries where every flight over three hours is Delta One (Delta-operated
-and lie-flat); Delta's domestic First recliners, on most Hawaii flights, are left out. The list,
-cheapest first, then the best deal's route, dates and price level, back to back. Checks are spaced to stay
-inside your SerpApi plan (every three days for nine cities on the free plan).
+and lie-flat); Delta's domestic First recliners, on most Hawaii flights, are left out. Each page
+lists its region's five cheapest cities, then the best deal of all, with its route, dates and price
+level, back to back. Checks are spaced to stay inside your SerpApi plan (every four days for the
+thirteen cities on the free plan).
 `VBHUB_FLIGHTS_DELTA_ONE=all` keeps only itineraries that are Delta One end to end, mostly nonstops.
 
 ## Monitoring
