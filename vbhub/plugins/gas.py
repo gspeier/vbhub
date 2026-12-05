@@ -6,21 +6,17 @@
   US AVERAGE    $3.51 +1C
 
 Published every Monday. Needs a free key from https://www.eia.gov/opendata/register.php
-
-  VBHUB_EIA_KEY=...
-  VBHUB_GAS_AREAS=SMN:MINNESOTA,R20:MIDWEST,NUS:US AVERAGE
-     area codes: NUS (US), R10-R50 (regions; R20 Midwest), SCA SCO SFL SMA SMN SNY SOH STX SWA
-     (states), YBOS YORD YCLE YDEN Y44HO Y05LA YMIA Y35NY Y05SF Y48SE (cities)
 """
 from __future__ import annotations
 
 import datetime as dt
 
+from ..fmt import month_day
+from ..options import Opt
 from ..render import lr, render_lines
 from .base import Plugin
 
 URL = "https://api.eia.gov/v2/seriesid/PET.EMM_EPMR_PTE_{}_DPG.W"
-MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 
 def parse_areas(spec: str) -> list[tuple[str, str]]:
@@ -47,7 +43,7 @@ def latest_two(data: dict) -> tuple[str, float, float | None] | None:
 
 def gas_grid(rows: list[tuple[str, float, float | None]], period: str):
     d = dt.date.fromisoformat(period[:10])
-    lines = [lr("{yellow} GAS  REGULAR", f"{MONTHS[d.month - 1]} {d.day}")]
+    lines = [lr("{yellow} GAS  REGULAR", month_day(d))]
     for label, price, prev in rows[:5]:
         change = ""
         if prev is not None:
@@ -59,12 +55,20 @@ def gas_grid(rows: list[tuple[str, float, float | None]], period: str):
 
 class GasPlugin(Plugin):
     name = "gas"
+    title = "Gas prices"
+    about = "Gas prices (free key: eia.gov/opendata/register.php)"
+    options = [
+        Opt("eia_key", None, "", kind="secret"),
+        Opt("gas_areas", "R20:MIDWEST,NUS:US AVERAGE", "code:label, comma-separated. Codes: NUS (US), R10-R50 "
+            "(regions; R20 Midwest), SCA SCO SFL SMA SMN SNY SOH STX SWA (states), YBOS YORD YCLE YDEN Y44HO "
+            "Y05LA YMIA Y35NY Y05SF Y48SE (cities)", example="SMN:MINNESOTA,R20:MIDWEST,NUS:US AVERAGE"),
+    ]
 
     async def build(self):
-        key = self.settings.opt("eia_key")
+        key = self.get("eia_key")
         if not key:
             raise ValueError("set VBHUB_EIA_KEY (free from eia.gov/opendata)")
-        areas = parse_areas(str(self.settings.opt("gas_areas", "R20:MIDWEST,NUS:US AVERAGE")))
+        areas = parse_areas(self.get("gas_areas"))
         rows, period = [], None
         for code, label in areas:
             got = latest_two(await self.fetch_json(URL.format(code), {"api_key": key}, ttl=6 * 3600))

@@ -4,10 +4,6 @@ Quotes come from vbhub/plugins/data/quotes.json, or your own quotes.json in the 
 (same shape: {"quotes": [{"text": "...", "by": "..."}]}). They cycle in order, so every quote
 shows before any repeats. A quote must fit in 5 rows of 22 with the author on the bottom row;
 longer ones are skipped with a warning.
-
-Config:
-  VBHUB_QUOTES_FILE    path to your quotes.json (default ./quotes.json if present, else the bundled set)
-  VBHUB_QUOTE_COLOR    color of the tiles beside the author (default yellow)
 """
 from __future__ import annotations
 
@@ -17,6 +13,7 @@ import logging
 from pathlib import Path
 
 from ..render import RenderError, render_lines, render_text
+from ..options import Opt
 from .base import Plugin
 
 log = logging.getLogger("vbhub.quote")
@@ -42,12 +39,16 @@ def load_quotes(path: Path, color: str = "yellow") -> list[dict]:
 
 class QuotePlugin(Plugin):
     name = "quote"
-
-    def _today(self) -> dt.date:
-        return dt.datetime.now(self.settings.zone).date()
+    title = "Quote of the day"
+    about = "Quote of the day: copy vbhub/plugins/data/quotes.json to ./quotes.json to use your own"
+    options = [
+        Opt("quotes_file", "", "Your own quotes.json (default ./quotes.json if present, else the bundled set)",
+            advanced=True),
+        Opt("quote_color", "yellow", "Color of the tiles beside the author"),
+    ]
 
     def _path(self) -> Path:
-        p = self.settings.opt("quotes_file")
+        p = self.get("quotes_file")
         if p:
             return Path(p)
         return Path("quotes.json") if Path("quotes.json").exists() else BUNDLED
@@ -58,8 +59,8 @@ class QuotePlugin(Plugin):
 
     @property
     def color(self) -> str:
-        return str(self.settings.opt("quote_color", "yellow"))
+        return self.get("quote_color")
 
     async def build(self):
-        q = self.quote_for(self._today())
+        q = self.quote_for(self.today())
         return quote_grid(q, self.color) if q else None

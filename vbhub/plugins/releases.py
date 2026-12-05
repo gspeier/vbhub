@@ -10,9 +10,6 @@ MusicBrainz (free, no key).
 One release per screen: anything out in the last 30 days or announced for later. When a new one
 shows up it interrupts once (only after the first day, so setting it up doesn't set off a flood).
 Live albums and compilations are left out.
-
-  VBHUB_MUSIC_ARTISTS=Radiohead,Taylor Swift,Prince,The Smile
-  VBHUB_MUSIC_DAYS=30          how long a release stays on the board after it comes out
 """
 from __future__ import annotations
 
@@ -21,17 +18,16 @@ import datetime as dt
 import logging
 import time
 
+from ..fmt import MONTHS, weekday_month_day
+from ..options import Opt
 from ..render import render_lines, render_text
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
 
 API = "https://musicbrainz.org/ws/2/"
-HEADERS = {"User-Agent": "vbhub/1.0 (personal Vestaboard hub; https://github.com/gspeier/vbhub)",
-           "Accept": "application/json"}
+HEADERS = {"Accept": "application/json"}         # MusicBrainz also needs the hub's User-Agent (set for all)
 KINDS = {"Album", "EP", "Single"}
 SKIP = {"Live", "Compilation", "Remix", "DJ-mix", "Mixtape/Street", "Demo", "Interview", "Audiobook"}
-DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
-MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 log = logging.getLogger("vbhub.releases")
 
 
@@ -55,7 +51,7 @@ def when_text(d: dt.date, precision: str, today: dt.date) -> str:
         return f"DUE {d.year}"
     if precision == "month":
         return f"DUE {MONTHS[d.month - 1]} {d.year}" if d.year != today.year else f"DUE IN {MONTHS[d.month - 1]}"
-    label = f"{DAYS[d.weekday()]} {MONTHS[d.month - 1]} {d.day}"
+    label = weekday_month_day(d)
     if d > today:
         return f"OUT {label}"
     return "OUT TODAY" if d == today else f"OUT SINCE {label}"
@@ -89,16 +85,19 @@ def release_grid(r: dict, today: dt.date):
 
 class ReleasesPlugin(Plugin):
     name = "releases"
+    title = "New music"
+    about = "New music (MusicBrainz, no key)"
+    options = [
+        Opt("music_artists", [], "Artists to follow (new releases, and tour dates unless VBHUB_TOUR_ARTISTS)",
+            example="Radiohead,Taylor Swift,Prince,The Smile"),
+        Opt("music_days", 30, "How long a release stays on the board after it comes out", low=1),
+    ]
     default_interval = 6 * 3600
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.artists = [x.strip() for x in str(self.settings.opt("music_artists", "")).split(",") if x.strip()]
-        self.days = int(self.settings.opt("music_days", 30))
-        self._i = 0
-
-    def _today(self) -> dt.date:
-        return dt.datetime.now(self.settings.zone).date()
+        self.artists = self.get("music_artists")
+        self.days = self.get("music_days")
 
     async def _mb(self, path: str, params: dict) -> dict:
         await asyncio.sleep(1.1)                       # MusicBrainz asks for one request a second
@@ -122,7 +121,7 @@ class ReleasesPlugin(Plugin):
         cached = self.kv("list")
         if cached and time.time() - cached.get("at", 0) < 12 * 3600:
             return cached["items"]
-        today, items = self._today(), []
+        today, items = self.today(), []
         for name in self.artists:
             try:
                 mbid = await self.artist_id(name)
@@ -142,9 +141,8 @@ class ReleasesPlugin(Plugin):
         items = await self.releases()
         if not items:
             return None
-        r = items[self._i % len(items)]
-        self._i += 1
-        return release_grid(r, self._today())
+        r = items[self.next_turn() % len(items)]
+        return release_grid(r, self.today())
 
     async def watch(self):
         if not self.artists:
@@ -161,5 +159,5 @@ class ReleasesPlugin(Plugin):
         self.kv_set("seen", (seen + [r["id"] for r in new])[-300:])
         r = new[0]
         await self.alert(f"New {r['kind'].lower()}: {r['artist'].title()}", r["title"].title())
-        return Message(grid=release_grid(r, self._today()), priority=PRIORITIES["normal"], hold_seconds=300,
+        return Message(grid=release_grid(r, self.today()), priority=PRIORITIES["normal"], hold_seconds=300,
                        ttl_seconds=6 * 3600, key=f"releases:{r['id']}", animation="slot_machine")

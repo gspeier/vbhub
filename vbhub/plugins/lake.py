@@ -9,8 +9,6 @@
 The whole-lake average from GLERL's Great Lakes Surface Environmental Analysis (GLSEA), which is
 published year round (the buoys come out of the water for winter). "Normal" is the average for this
 date since 1995.
-
-  VBHUB_LAKES=superior         any of superior, michigan, huron, erie, ontario
 """
 from __future__ import annotations
 
@@ -19,12 +17,13 @@ import datetime as dt
 import io
 import time
 
+from ..fmt import month_day
+from ..options import Opt
 from ..render import render_lines
 from .base import Plugin
 
 BASE = "https://apps.glerl.noaa.gov/coastwatch/webdata/statistic/csv/all_year_glsea_avg_{}_F.csv"
 CODES = {"superior": "s", "michigan": "m", "huron": "h", "erie": "e", "ontario": "o", "st clair": "c"}
-MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 
 def parse_csv(text: str) -> dict[int, dict[int, float]]:
@@ -78,19 +77,20 @@ def lake_grid(name: str, s: dict):
         lines.append(f"{'UP' if s['week'] > 0 else 'DOWN'} {abs(round(s['week']))}° IN A WEEK")
     if s["since"] and len(lines) < 6:
         word, year = s["since"]
-        day = f"{MONTHS[s['when'].month - 1]} {s['when'].day}"
+        day = month_day(s["when"])
         lines.append(f"{word} SINCE {year}" if year else f"RECORD {word[:-3]} FOR {day}")
     return render_lines(lines).grid
 
 
 class LakePlugin(Plugin):
     name = "lake"
+    title = "Lake temperature"
+    about = "Great Lakes surface temperature (NOAA GLERL, no key)"
+    options = [Opt("lakes", ["superior"], "Any of superior, michigan, huron, erie, ontario")]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.lakes = [x.strip().lower() for x in str(self.settings.opt("lakes", "superior")).split(",")
-                      if x.strip().lower() in CODES]
-        self._i = 0
+        self.lakes = [x.lower() for x in self.get("lakes") if x.lower() in CODES]
         self._cache: dict[str, tuple[float, dict]] = {}
 
     async def data(self, lake: str) -> dict:
@@ -106,7 +106,6 @@ class LakePlugin(Plugin):
     async def build(self):
         if not self.lakes:
             raise ValueError("VBHUB_LAKES: superior, michigan, huron, erie or ontario")
-        lake = self.lakes[self._i % len(self.lakes)]
-        self._i += 1
-        s = summary(await self.data(lake), dt.datetime.now(self.settings.zone).date())
+        lake = self.lakes[self.next_turn() % len(self.lakes)]
+        s = summary(await self.data(lake), self.today())
         return lake_grid(lake, s) if s else None

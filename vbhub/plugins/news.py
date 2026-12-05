@@ -11,12 +11,6 @@ The top stories of each feed, in BBC's own order, from the last VBHUB_NEWS_MAX_H
 Screens take turns through the first VBHUB_NEWS_COUNT stories (default 6), so the board doesn't
 show the same headline twice in a row.
 
-  VBHUB_NEWS_FEEDS=world                 comma-separated: world, us, business, technology, science,
-                                         health, entertainment, top (BBC's UK-led top stories),
-                                         or any full RSS address
-  VBHUB_NEWS_SKIP=                       comma-separated words; headlines containing any are left out
-                                         (e.g. "election, senate, trump" to keep politics off the board)
-
 Big stories cut in. Every 5 minutes the hub checks the lead story of the first feed. It interrupts
 the rotation (normal priority, held 5 minutes, with a red flash) when that story is under an hour
 old and is either
@@ -25,8 +19,6 @@ old and is either
 Each story interrupts once, at most VBHUB_NEWS_ALERTS_PER_DAY times a day (default 3). For the next
 3 hours that story also comes up every other time the news screen does. Interruptions respect
 quiet hours and are dropped if still waiting 2 hours later. VBHUB_NEWS_ALERTS=false turns this off.
-
-  VBHUB_NEWS_ALERT_WORDS=                comma-separated, e.g. "tornado, minnesota, eagles"
 """
 from __future__ import annotations
 
@@ -38,6 +30,7 @@ import re
 import time
 
 from .. import effects
+from ..options import Opt
 from ..render import render_lines, render_text
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -105,8 +98,8 @@ def headline_grid(title: str, section: str, ago: str, head: str | None = None):
     return render_lines([head], rows=1).grid + body.grid + tail
 
 
-def _words(raw) -> list[str]:
-    return [w.strip().lower() for w in str(raw or "").split(",") if w.strip()]
+def _words(raw: list[str]) -> list[str]:
+    return [w.lower() for w in raw]
 
 
 def _has(words: list[str], text: str) -> bool:
@@ -118,19 +111,28 @@ BREAKING = re.compile(r"\bbreaking\b", re.IGNORECASE)
 
 class NewsPlugin(Plugin):
     name = "news"
+    title = "BBC News"
+    about = "Headlines from BBC News (free RSS); big stories cut in"
+    options = [
+        Opt("news_feeds", ["world"], "Comma-separated: world, us, business, technology, science, health, "
+            "entertainment, top (BBC's UK-led top stories), or any full RSS address"),
+        Opt("news_skip", [], "Headlines containing any of these words are left out (e.g. election, senate)"),
+        Opt("news_max_hours", 24.0, "Only stories from the last this-many hours", low=1),
+        Opt("news_count", 6, "Take turns through this many top stories", low=1),
+        Opt("news_alerts", True, "Big stories cut in (false = never)"),
+        Opt("news_alert_words", [], "A lead story with any of these words cuts in, e.g. tornado, minnesota"),
+        Opt("news_alert_minutes", 60.0, "Only stories younger than this cut in", low=1),
+        Opt("news_alerts_per_day", 3, "At most this many cut-ins a day", low=0),
+    ]
     default_interval = 300
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self._i = 0
         self._feeds: dict[str, tuple[float, str]] = {}
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(dt.timezone.utc)
 
     def feeds(self) -> list[tuple[str, str]]:
         out = []
-        for item in str(self.settings.opt("news_feeds", "world") or "world").split(","):
+        for item in self.get("news_feeds") or ["world"]:
             item = item.strip()
             if item.lower() in FEEDS:
                 out.append(FEEDS[item.lower()])
@@ -155,10 +157,10 @@ class NewsPlugin(Plugin):
         return r.text
 
     async def stories(self) -> list[dict]:
-        now = self._now()
-        max_age = dt.timedelta(hours=float(self.settings.opt("news_max_hours", 24)))
-        skip = _words(self.settings.opt("news_skip", ""))
-        count = int(self.settings.opt("news_count", 6))
+        now = self.now()
+        max_age = dt.timedelta(hours=self.get("news_max_hours"))
+        skip = _words(self.get("news_skip"))
+        count = self.get("news_count")
         seen, out = set(), []
         for section, url in self.feeds():
             picked = 0
@@ -180,14 +182,13 @@ class NewsPlugin(Plugin):
         if not stories:
             return None
         big = self._big_story()
-        k = self._i
-        self._i += 1
+        k = self.next_turn()
         if big and k % 2 == 0:                              # a big story comes up every other time
             s = big
         else:
             rest = [x for x in stories if not big or x["title"] != big["title"]] or stories
             s = rest[(k // 2 if big else k) % len(rest)]
-        return headline_grid(s["title"], s["section"], age(s["when"], self._now()))
+        return headline_grid(s["title"], s["section"], age(s["when"], self.now()))
 
     # -- big stories cut in --
     def _big_story(self) -> dict | None:
@@ -195,7 +196,7 @@ class NewsPlugin(Plugin):
         if not b:
             return None
         when = dt.datetime.fromisoformat(b["when"]) if b.get("when") else None
-        if not when or self._now() - when > dt.timedelta(hours=3):
+        if not when or self.now() - when > dt.timedelta(hours=3):
             return None
         return {"title": b["title"], "section": b.get("section", ""), "when": when}
 
@@ -208,14 +209,14 @@ class NewsPlugin(Plugin):
         items = parse_feed(await self._text(url, ttl=240))
         if not items:
             return None
-        lead, now = items[0], self._now()
-        fresh = float(self.settings.opt("news_alert_minutes", 60))
+        lead, now = items[0], self.now()
+        fresh = self.get("news_alert_minutes")
         if not lead["when"] or now - lead["when"] > dt.timedelta(minutes=fresh):
             return None
         low = lead["title"].lower()
-        if _has(_words(self.settings.opt("news_skip", "")), low):
+        if _has(_words(self.get("news_skip")), low):
             return None
-        flagged = bool(BREAKING.search(lead["title"])) or _has(_words(self.settings.opt("news_alert_words", "")), low)
+        flagged = bool(BREAKING.search(lead["title"])) or _has(_words(self.get("news_alert_words")), low)
         if not flagged:
             top_url = FEEDS["top"][1]
             if url == top_url:
@@ -226,7 +227,7 @@ class NewsPlugin(Plugin):
         return {**lead, "section": section} if flagged else None
 
     async def watch(self):
-        if not self.settings.opt_bool("news_alerts", True):
+        if not self.get("news_alerts"):
             return None
         story = await self.big_news()
         if not story:
@@ -237,13 +238,13 @@ class NewsPlugin(Plugin):
             return None
         today = dt.datetime.now(self.settings.zone).date().isoformat()
         count = self.kv("alerts_on", {})
-        if count.get(today, 0) >= int(self.settings.opt("news_alerts_per_day", 3)):
+        if count.get(today, 0) >= self.get("news_alerts_per_day"):
             return None
         self.kv_set("alerted", (done + [key])[-50:])
         self.kv_set("alerts_on", {today: count.get(today, 0) + 1})
         self.kv_set("big", {"title": story["title"], "section": story["section"],
                             "when": story["when"].isoformat()})
-        grid = headline_grid(story["title"], story["section"], age(story["when"], self._now()),
+        grid = headline_grid(story["title"], story["section"], age(story["when"], self.now()),
                              head="{red}{red} BBC: TOP STORY {red}{red}")
         return Message(grid=grid, priority=PRIORITIES["normal"], hold_seconds=300, ttl_seconds=7200,
                        frames=[(effects.checker("red", "white"), effects.transition("diagonal"))],

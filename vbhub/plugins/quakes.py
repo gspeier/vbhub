@@ -8,14 +8,13 @@
 USGS's "significant" list weighs size and impact (how many felt it, damage, tsunami); quiet weeks
 fall back to the biggest M5.5+ quakes. A new quake of magnitude 7 or more, or one with a tsunami
 alert, interrupts once.
-
-  VBHUB_QUAKES_ALERT=7         0 turns the interrupt off
 """
 from __future__ import annotations
 
 import datetime as dt
 import re
 
+from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -61,10 +60,10 @@ def quake_grid(items: list[dict], now: dt.datetime, head: str = "{orange} EARTHQ
 
 class QuakesPlugin(Plugin):
     name = "quakes"
+    title = "Earthquakes"
+    about = "Earthquakes worldwide (USGS, no key)"
+    options = [Opt("quakes_alert", 7.0, "Interrupt for this magnitude or more, or a tsunami alert; 0 = off", low=0)]
     default_interval = 900
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(dt.timezone.utc)
 
     async def recent(self) -> list[dict]:
         items = quakes(await self.fetch_json(FEED.format("significant_week"), ttl=900))
@@ -77,10 +76,10 @@ class QuakesPlugin(Plugin):
 
     async def build(self):
         items = await self.recent()
-        return quake_grid(items, self._now()) if items else None
+        return quake_grid(items, self.now()) if items else None
 
     async def watch(self):
-        at = float(self.settings.opt("quakes_alert", 7))
+        at = self.get("quakes_alert")
         if at <= 0:
             return None
         data = quakes(await self.fetch_json(FEED.format("significant_day"), ttl=300))
@@ -90,7 +89,7 @@ class QuakesPlugin(Plugin):
                 continue
             self.kv_set("alerted", (done + [q["id"]])[-50:])
             lines = ["{red} EARTHQUAKE", f"MAGNITUDE {q['mag']:.1f}", short_place(q["place"]),
-                     f"{ago(q['time'], self._now())} AGO", "TSUNAMI ALERT ISSUED" if q["tsunami"] else ""]
+                     f"{ago(q['time'], self.now())} AGO", "TSUNAMI ALERT ISSUED" if q["tsunami"] else ""]
             return Message(grid=render_lines(lines).grid, priority=PRIORITIES["normal"], hold_seconds=300,
                            ttl_seconds=3 * 3600, key=f"quake:{q['id']}")
         return None

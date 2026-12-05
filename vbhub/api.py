@@ -10,21 +10,23 @@ from typing import Literal
 
 import httpx
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
-from . import charset
+from . import __version__, charset, options
 from .access import AccessDenied, Gatekeeper, Identity
 from .family import FamilyBoard, PostRefused
 from .config import Settings
 from .drivers import build_driver
+from .fmt import USER_AGENT
 from .monitor import Health, Monitor, Notifier
 from .plugins import REGISTRY, run_watch, to_message
 from .quiet import QuietHours
 from .render import RenderError, blank_grid, render_lines, render_text, to_ascii, validate_grid
 from .rotation import Rotator
+from .options import SettingError
 from .scheduler import PRIORITIES, Message, Scheduler, parse_priority
 from .store import Store
 
@@ -141,35 +143,49 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
     settings = settings or Settings.from_env()
     charset.configure(settings.heart_board, settings.board_color == "white")
     driver = driver or build_driver(settings)
-    store = store if store is not None else Store(settings.db_path)
-    http = http or httpx.AsyncClient(headers={"User-Agent": "vbhub/0.4"})
+    store = store if store is not None else Store(settings.db_path, settings.get("history_days"))
+    http = http or httpx.AsyncClient(headers={"User-Agent": USER_AGENT})
 
     scheduler = Scheduler(driver, store, min_interval=settings.min_interval)
     quiet = QuietHours.from_settings(settings)
     scheduler.quiet = quiet
-    health = Health(fail_threshold=int(settings.opt("alert_after_failures", 3)))
+    health = Health(fail_threshold=settings.get("alert_after_failures"))
     notifier = Notifier(settings, http)
+    remote = settings.get("backup_remote")
+    backup_status = Path(settings.get("backup_dir")) / "last-upload.json" if remote else None
+    monitor = Monitor(health, notifier, driver, scheduler, interval=settings.get("monitor_interval"),
+                      backup_status=backup_status)
 
-    plugins = {}
+    # A source whose settings can't be read stays off and shows red in the panel, with the reason;
+    # everything else carries on. (Before, one typo in .env stopped the whole hub.)
+    plugins, broken = {}, {}
     for name in settings.plugins:
         cls = REGISTRY.get(name)
         if not cls:
             log.error("unknown plugin %r (available: %s)", name, ", ".join(REGISTRY))
+            broken[name] = f"there's no source called {name!r}; check VBHUB_PLUGINS"
             continue
-        plugins[name] = cls(settings, http, store)
+        bad = options.problems([o.name for o in cls.options])
+        try:
+            if bad:
+                raise SettingError("; ".join(bad))
+            plugins[name] = cls(settings, http, store)
+        except Exception as e:  # noqa: BLE001
+            broken[name] = str(e) if isinstance(e, SettingError) else f"{type(e).__name__}: {e}"
+            log.error("plugin %s is off: %s", name, broken[name])
+            continue
         plugins[name].notifier = notifier
+    for name, why in broken.items():
+        health.broken(name, why)
+    if settings.problems:
+        health.broken("settings", "; ".join(settings.problems))
     for p in plugins.values():
-        if hasattr(p, "peers"):
-            p.peers = {n: q for n, q in plugins.items() if q is not p}
+        p.peers = {n: plugins[n] for n in p.uses if n in plugins}
     rotator = Rotator(settings, scheduler, plugins, quiet, store, health)
     gate = Gatekeeper(settings, http)
     if "health" in plugins:
         plugins["health"].family = gate.family          # whose rings to show, and their goals
     family = FamilyBoard(scheduler, store, gate.family, quiet)
-    remote = settings.opt("backup_remote")
-    backup_status = Path(str(settings.opt("backup_dir", "backups"))) / "last-upload.json" if remote else None
-    monitor = Monitor(health, notifier, driver, scheduler, interval=float(settings.opt("monitor_interval", 300)),
-                      backup_status=backup_status)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -187,7 +203,7 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    app = FastAPI(title="vbhub", version="0.5.0", lifespan=lifespan)
+    app = FastAPI(title="vbhub", version=__version__, lifespan=lifespan)
     app.add_middleware(SecurityMiddleware)
     if not settings.token:
         log.warning("VBHUB_TOKEN is not set: anyone on your network can control the board. "
@@ -341,6 +357,7 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
         s["heart_board"] = settings.heart_board
         s["board_color"] = settings.board_color
         s["asset_version"] = version
+        s["titles"] = {n: p.title or n for n, p in plugins.items()}
         s["you"] = {"name": person.name, "via": person.via}
         return s
 
@@ -371,8 +388,13 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
     @app.get("/plugins", dependencies=guarded)
     async def list_plugins():
         comps = health.summary()
-        return [{"name": n, "rotation": p.rotation, "watch": p.has_watch, "events": p.accepts_events,
-                 "enabled": rotator.is_enabled(n), "health": comps.get(n)} for n, p in plugins.items()]
+        on = [{"name": n, "title": p.title or n, "rotation": p.rotation, "watch": p.has_watch,
+               "events": p.accepts_events, "enabled": rotator.is_enabled(n), "health": comps.get(n)}
+              for n, p in plugins.items()]
+        off = [{"name": n, "title": getattr(REGISTRY.get(n), "title", "") or n, "rotation": False, "watch": False,
+                "events": False, "enabled": False, "health": comps.get(n), "off_because": why}
+               for n, why in broken.items()]
+        return on + off
 
     def _plugin(name: str):
         if name not in plugins:

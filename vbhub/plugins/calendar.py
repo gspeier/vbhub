@@ -6,15 +6,8 @@
               1000 days out, show years/months/days to go, and get a moment with an effect on
               round numbers (1000, every 100, 2 years, 1 year, 50, 30, 10, 1) and on the day itself
 
-Config:
-  VBHUB_CALENDAR_ICS_URLS   comma-separated secret iCal URLs
-  VBHUB_CALENDAR_HIDE_TAG   events containing this are never shown (default #private)
-  VBHUB_COUNTDOWN_TAG       default #countdown
-  VBHUB_COUNTDOWN_MAX       rotate through this many upcoming countdowns (default 3)
-  VBHUB_COUNTDOWN_COLOR     digit color (default orange)
-  VBHUB_MILESTONE_TAG       default #milestone
-  VBHUB_MILESTONE_DAYS      start counting down this many days out (default 1000)
-  VBHUB_MILESTONE_COLOR     digit color (default violet)
+The calendar's address (VBHUB_CALENDAR_ICS_URLS) and the hide tag are shared with occasions,
+birthdays and trip, so they're declared with the hub's own settings (options.py).
 """
 from __future__ import annotations
 
@@ -26,6 +19,8 @@ from dataclasses import dataclass
 import icalendar
 import recurring_ical_events
 
+from ..fmt import clock
+from ..options import Opt
 from .base import Plugin
 
 _CACHE: dict[tuple, tuple[float, list[str]]] = {}
@@ -71,18 +66,13 @@ def parse_events(ics_texts: list[str], start: dt.date, end: dt.date, tz, hide_ta
     return sorted(out, key=lambda e: (e.start, not e.all_day))
 
 
-def _fmt_time(t: dt.datetime) -> str:
-    h = t.hour % 12 or 12
-    return f"{h}{'' if t.minute == 0 else f':{t.minute:02d}'}{'A' if t.hour < 12 else 'P'}"
-
-
 def agenda_lines(events: list[Event], day: dt.date, label: str) -> list | None:
     todays = [e for e in events if e.day == day]
     if not todays:
         return None
     rows: list = [f"{{blue}} {label} {day:%a %b} {day.day}".upper()]
     for e in sorted(todays, key=lambda e: (not e.all_day, e.start)):
-        rows.append(("{green} " + e.name if e.all_day else f"{_fmt_time(e.start)} {e.name}", "left"))
+        rows.append(("{green} " + e.name if e.all_day else f"{clock(e.start)} {e.name}", "left"))
     if len(rows) > 6:
         extra = len(rows) - 5
         rows = rows[:5] + [(f"+{extra} MORE", "left")]
@@ -136,7 +126,7 @@ def pick_milestones(events: list[Event], today: dt.date, tag: str, horizon: int)
 
 class _CalendarBase(Plugin):
     async def _texts(self) -> list[str]:
-        urls = tuple(u.strip() for u in str(self.settings.opt("calendar_ics_urls", "")).split(",") if u.strip())
+        urls = tuple(self.get("calendar_ics_urls"))
         if not urls:
             raise ValueError("set VBHUB_CALENDAR_ICS_URLS to your calendar's secret iCal address")
         cached = _CACHE.get(urls)
@@ -152,46 +142,53 @@ class _CalendarBase(Plugin):
 
     async def _events(self, start: dt.date, end: dt.date) -> list[Event]:
         return parse_events(await self._texts(), start, end, self.settings.zone,
-                            str(self.settings.opt("calendar_hide_tag", "#private")))
+                            self.get("calendar_hide_tag"))
 
 
 class CalendarPlugin(_CalendarBase):
     name = "calendar"
+    title = "Today's calendar"
+    about = "Today's events from the family calendar (tomorrow's in the evening)"
+    options = [Opt("calendar_tomorrow_after", 18, "From this hour, show tomorrow instead of today", low=0, high=24)]
 
     async def day_events(self, day: dt.date) -> list[Event]:
         return [e for e in await self._events(day, day + dt.timedelta(days=1)) if e.day == day]
 
     async def build(self):
-        now = dt.datetime.now(self.settings.zone)
+        now = self.now()
         day, label = now.date(), "TODAY"
-        if now.hour >= int(self.settings.opt("calendar_tomorrow_after", 18)):
+        if now.hour >= self.get("calendar_tomorrow_after"):
             day, label = day + dt.timedelta(days=1), "TOMORROW"
         return agenda_lines(await self._events(day, day + dt.timedelta(days=1)), day, label)
 
 
 class CountdownPlugin(_CalendarBase):
     name = "countdown"
+    title = "Countdowns"
+    about = "Countdowns to #countdown events, and milestones (#milestone, e.g. retirement) from 1000 days out"
+    options = [
+        Opt("countdown_tag", "#countdown", ""),
+        Opt("countdown_max", 3, "Take turns through this many upcoming countdowns", low=1),
+        Opt("countdown_color", "orange", "Digit color"),
+        Opt("countdown_horizon_days", 400, "Only events this many days away or closer", low=1, advanced=True),
+        Opt("milestone_tag", "#milestone", ""),
+        Opt("milestone_days", 1000, "Start counting down to a milestone this many days out", low=1),
+        Opt("milestone_color", "violet", "Digit color for milestones"),
+    ]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self._i = 0
-        self.tag = str(self.settings.opt("countdown_tag", "#countdown"))
-        self.milestone_tag = str(self.settings.opt("milestone_tag", "#milestone"))
-        self.milestone_days = int(self.settings.opt("milestone_days", 1000))
-        self.milestone_color = str(self.settings.opt("milestone_color", "violet"))
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
-
-    def _today(self) -> dt.date:
-        return self._now().date()
+        self.tag = self.get("countdown_tag")
+        self.milestone_tag = self.get("milestone_tag")
+        self.milestone_days = self.get("milestone_days")
+        self.milestone_color = self.get("milestone_color")
 
     async def _picks(self, today: dt.date, limit: int) -> tuple[list[Event], list[Event]]:
-        horizon = max(int(self.settings.opt("countdown_horizon_days", 400)), self.milestone_days)
+        horizon = max(self.get("countdown_horizon_days"), self.milestone_days)
         events = await self._events(today, today + dt.timedelta(days=horizon + 1))
         milestones = pick_milestones(events, today, self.milestone_tag, self.milestone_days)
         names = {e.name.lower() for e in milestones}
-        near = [e for e in events if e.day <= today + dt.timedelta(days=int(self.settings.opt("countdown_horizon_days", 400)))]
+        near = [e for e in events if e.day <= today + dt.timedelta(days=self.get("countdown_horizon_days"))]
         regular = [e for e in pick_countdowns(near, today, self.tag, limit + len(names)) if e.name.lower() not in names]
         return regular[:limit], milestones
 
@@ -211,16 +208,15 @@ class CountdownPlugin(_CalendarBase):
 
     async def build(self):
         from ..render import countdown_grid
-        today = self._today()
-        regular, milestones = await self._picks(today, int(self.settings.opt("countdown_max", 3)))
+        today = self.today()
+        regular, milestones = await self._picks(today, self.get("countdown_max"))
         items = [("m", e) for e in milestones] + [("c", e) for e in regular]
         if not items:
             return None
-        kind, e = items[self._i % len(items)]
-        self._i += 1
+        kind, e = items[self.next_turn() % len(items)]
         if kind == "m":
             return self.milestone_grid(e, today)
-        return countdown_grid(e.name, (e.day - today).days, str(self.settings.opt("countdown_color", "orange")))
+        return countdown_grid(e.name, (e.day - today).days, self.get("countdown_color"))
 
     async def watch(self):
         """Once on each round-number day (and the day itself): the milestone with an effect,
@@ -229,13 +225,13 @@ class CountdownPlugin(_CalendarBase):
         from ..quiet import QuietHours
         from ..scheduler import PRIORITIES, Message
         from .morning import wake_time
-        now = self._now()
+        now = self.now()
         today = now.date()
         if QuietHours.from_settings(self.settings).active(now):
             return None
         w = wake_time(self.settings)
         if now < now.replace(hour=w.hour, minute=w.minute, second=0, microsecond=0) \
-                + dt.timedelta(seconds=float(self.settings.opt("morning_hold", 900))):
+                + dt.timedelta(seconds=self.get("morning_hold")):
             return None
         _, milestones = await self._picks(today, 0)
         for e in milestones:

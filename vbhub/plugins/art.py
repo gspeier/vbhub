@@ -11,10 +11,6 @@ the same on either color of board.
 Paintings take turns with the patterns: famous public-domain works redrawn in tiles (see
 gallery.py), each followed on the very next screen by a caption with the title, artist, year and
 one thing worth knowing about it.
-
-Config:
-  VBHUB_ART_THEME   force one palette (e.g. christmas, winter, fall); blank = follow the calendar
-  VBHUB_ART_MODE    both (default: paintings and patterns take turns), gallery, or patterns
 """
 from __future__ import annotations
 
@@ -23,8 +19,9 @@ import math
 import random
 
 from .. import charset
+from ..options import Opt
 from ..render import render_text
-from .base import Plugin
+from .base import Plugin, Screens
 from .gallery import GALLERY
 
 ROWS, COLS = 6, 22
@@ -135,29 +132,26 @@ def caption_grid(work: dict):
 
 class ArtPlugin(Plugin):
     name = "art"
+    title = "Art"
+    about = "Art: seasonal color patterns and famous paintings in tiles, each followed by its caption"
+    options = [
+        Opt("art_theme", "", "Force one palette (" + ", ".join(PALETTES) + "); blank = follow the calendar",
+            choices=tuple(PALETTES)),
+        Opt("art_mode", "both", "both: paintings and patterns take turns; gallery; or patterns",
+            choices=("both", "gallery", "patterns")),
+    ]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self._n = 0
-        self._caption = None
-
-    def follow_up(self):
-        """The caption for the painting just shown; the rotation puts it up next."""
-        out, self._caption = self._caption, None
-        return out
 
     async def build(self):
-        now = dt.datetime.now(self.settings.zone)
-        theme = str(self.settings.opt("art_theme", "") or "").strip().lower() or theme_for(now.date())
-        if theme not in PALETTES:
-            theme = theme_for(now.date())
+        now = self.now()
+        theme = self.get("art_theme") or theme_for(now.date())
         self._n += 1
-        mode = str(self.settings.opt("art_mode", "both") or "both").strip().lower()
-        k = self._i
-        self._i += 1
+        mode = self.get("art_mode")
+        k = self.next_turn()
         if mode == "gallery" or (mode != "patterns" and k % 2 == 0):
             work = GALLERY[(k if mode == "gallery" else k // 2) % len(GALLERY)]
-            self._caption = caption_grid(work)
-            return painting_grid(work)
-        self._caption = None
+            return Screens(painting_grid(work), caption_grid(work))       # the caption right after
         return art_grid(theme, now.toordinal() * 1000 + now.hour * 10 + self._n)

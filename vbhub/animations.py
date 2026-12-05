@@ -139,12 +139,15 @@ ANIMATIONS = {"slot_machine": slot_machine, "confetti": confetti, "fireworks": f
 
 
 def enabled() -> bool:
-    return Settings.opt_bool("animations", True)
+    try:
+        return Settings.get("animations")
+    except ValueError:
+        return True
 
 
 def gap() -> float:
     try:
-        return max(0.0, float(Settings.opt("animation_gap", 2.5)))
+        return max(0.0, float(Settings.get("animation_gap")))
     except (TypeError, ValueError):
         return 2.5
 
@@ -164,7 +167,7 @@ DEFAULTS = {
 
 def overrides() -> dict[str, str]:
     out = {}
-    for part in str(Settings.opt("animate", "") or "").split(","):
+    for part in Settings.get("animate"):
         name, _, anim = part.partition("=")
         if name.strip() and anim.strip():
             out[name.strip().lower()] = anim.strip().lower()

@@ -32,7 +32,7 @@ import json
 import re
 import socket
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -217,10 +217,10 @@ def host_allowed(host_header: str, extra: set[str]) -> bool:
 class Gatekeeper:
     def __init__(self, settings: Settings, http: httpx.AsyncClient):
         self.settings = settings
-        self.allowed_hosts = {h.strip().lower() for h in str(settings.opt("allowed_hosts", "")).split(",") if h.strip()}
-        self.family = Family(str(settings.opt("family_file", "family.json")))
-        team, aud = settings.opt("cf_team_domain"), settings.opt("cf_aud")
-        self.health_aud = str(settings.opt("cf_health_aud") or "").strip()
+        self.allowed_hosts = {h.lower() for h in settings.get("allowed_hosts")}
+        self.family = Family(settings.get("family_file"))
+        team, aud = settings.get("cf_team_domain"), settings.get("cf_aud")
+        self.health_aud = settings.get("cf_health_aud") or ""
         auds = [a for a in (aud, self.health_aud) if a]
         self.cf = CloudflareAccess(team, auds, http) if team and aud else None
 
@@ -248,7 +248,7 @@ class Gatekeeper:
                 if not self.health_aud or self.health_aud not in auds or not person:
                     raise AccessDenied(403, "this service token isn't set up for anyone's Health data")
                 return self._health_identity(person, "cloudflare")
-            if self.settings.opt("cf_aud") not in auds:         # people sign in through the family app only
+            if self.settings.get("cf_aud") not in auds:         # people sign in through the family app only
                 raise AccessDenied(403, "sign in through the family link")
             person = self.family.get(email) if email else None
             if not person:

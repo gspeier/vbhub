@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import math
 
+from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -26,7 +26,6 @@ from .weather import URL as WEATHER_URL, all_places
 
 log = logging.getLogger("vbhub.aurora")
 KP_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json"
-HEADERS = {"User-Agent": "vbhub/0.5 (home Vestaboard hub; github.com/gspeier/vbhub)"}
 NIGHT = (18, 6)          # local hours counted as "tonight": 6 PM to 6 AM
 
 
@@ -99,13 +98,16 @@ def aurora_grid(kp: float, rows: list[tuple[str, str, str]]):
 
 class AuroraPlugin(Plugin):
     name = "aurora"
+    title = "Northern lights"
+    about = "Northern lights (NOAA): home and VBHUB_WEATHER_PLACES"
+    options = [Opt("aurora_kp", [], "The Kp each place needs is worked out from its latitude (about 6 for the "
+                   "Twin Cities, 5 for Duluth); override per place, e.g. Duluth:4")]
     default_interval = 900
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.peers: dict = {}
         self.overrides = {}
-        for item in str(self.settings.opt("aurora_kp", "")).split(","):
+        for item in self.get("aurora_kp"):
             if ":" in item:
                 name, val = item.rsplit(":", 1)
                 try:
@@ -113,15 +115,12 @@ class AuroraPlugin(Plugin):
                 except ValueError:
                     pass
 
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
-
     async def _places(self) -> list[dict]:
         places = await all_places(self.settings, self.peers, trips=False)
         return [{**p, "need": self.overrides.get(p["name"], kp_needed(p["lat"]))} for p in places]
 
     async def _kp(self) -> list:
-        return parse_kp(await self.fetch_json(KP_URL, ttl=900, headers=HEADERS))
+        return parse_kp(await self.fetch_json(KP_URL, ttl=900))
 
     async def _cloud(self, place: dict, now: dt.datetime) -> float | None:
         """Average cloud cover from 9 PM to 2 AM tonight at this place."""
@@ -139,7 +138,7 @@ class AuroraPlugin(Plugin):
             return None
 
     async def build(self):
-        now = self._now()
+        now = self.now()
         kp = tonight_max(await self._kp(), now)
         rows = []
         for p in await self._places():
@@ -153,7 +152,7 @@ class AuroraPlugin(Plugin):
 
     async def watch(self):
         """Live: the measured Kp just reached a place's level, it's dark there, and not too cloudy."""
-        now = self._now()
+        now = self.now()
         if NIGHT[1] <= now.hour < NIGHT[0]:
             return None
         kp_now = current_kp(await self._kp(), now)

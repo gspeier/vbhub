@@ -68,10 +68,10 @@ class Fake(SkywatchPlugin):
             return httpx.Response(503) if fail else httpx.Response(200, json=CAD)
         super().__init__(Settings(tz="America/Chicago"), httpx.AsyncClient(transport=httpx.MockTransport(handler)),
                          Store(":memory:"))
-        self.now = now
+        self.clock = now
 
-    def _now(self):
-        return self.now
+    def now(self):
+        return self.clock
 
 
 def test_build_takes_turns_and_survives_nasa_down():
@@ -86,9 +86,9 @@ def test_build_takes_turns_and_survives_nasa_down():
 def test_evening_alert_once():
     p = Fake(dt.datetime(2026, 12, 13, 18, 30, tzinfo=TZ))
     assert asyncio.run(p.watch()) is None                            # before 7 PM
-    p.now = dt.datetime(2026, 12, 13, 19, 5, tzinfo=TZ)
+    p.clock = dt.datetime(2026, 12, 13, 19, 5, tzinfo=TZ)
     m = asyncio.run(p.watch())
     assert m and "TONIGHT" in grid_to_text(m.grid) and "GEMINIDS METEORS" in grid_to_text(m.grid)
     assert asyncio.run(p.watch()) is None                            # once
-    p.now = dt.datetime(2026, 12, 19, 19, 10, tzinfo=TZ)
+    p.clock = dt.datetime(2026, 12, 19, 19, 10, tzinfo=TZ)
     assert "ASTEROID 2026 XA1" in grid_to_text(asyncio.run(p.watch()).grid)

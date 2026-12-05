@@ -17,24 +17,21 @@ Holidays also come automatically from Google's public US holidays calendar (no t
 Everything in it is included unless it matches VBHUB_HOLIDAYS_EXCLUDE (comma-separated,
 case-insensitive, matches part of the name: "Daylight Saving" drops both "starts" and "ends").
 If the family calendar has a #holiday event on the same day, that one is used instead.
-
-Config: VBHUB_OCCASIONS_DAYS_BEFORE=7  VBHUB_ALERT_HOLD=600  VBHUB_ALERT_PUSH=false
-        VBHUB_HOLIDAYS_ICS_URL (default: Google's US holidays; blank turns it off)
-        VBHUB_HOLIDAYS_EXCLUDE=
 """
 from __future__ import annotations
 
 import datetime as dt
 import logging
-import os
 import re
 import time
 
 from .. import effects
+from ..fmt import clock, ordinal
+from ..options import Opt
 from ..quiet import QuietHours
 from ..render import countdown_grid, render_lines, render_text
 from ..scheduler import PRIORITIES, Message
-from .calendar import Event, _CalendarBase, _fmt_time, parse_events
+from .calendar import Event, _CalendarBase, parse_events
 from .health import confetti_row
 
 log = logging.getLogger("vbhub.occasions")
@@ -66,11 +63,6 @@ THEMES = [
 def kind_of(e: Event) -> str | None:
     text = e.text.lower()
     return next((k for k in KINDS if f"#{k}" in text), None)
-
-
-def ordinal(n: int) -> str:
-    suffix = "TH" if 10 <= n % 100 <= 20 else {1: "ST", 2: "ND", 3: "RD"}.get(n % 10, "TH")
-    return f"{n}{suffix}"
 
 
 def years_since(e: Event) -> int | None:
@@ -154,20 +146,26 @@ def countdown_name(e: Event, kind: str) -> str:
 
 class OccasionsPlugin(_CalendarBase):
     name = "occasions"
+    title = "Birthdays & holidays"
+    about = "Birthdays, anniversaries, holidays and alerts (tags on family-calendar events; see README)"
+    options = [
+        Opt("occasions_days_before", 7, "Count down to an occasion from this many days before", low=0),
+        Opt("alert_hold", 600.0, "How long an #alert stays up (seconds)", low=0),
+        Opt("alert_push", False, "Also send #alert events to your phone"),
+        Opt("holidays_ics_url", GOOGLE_US_HOLIDAYS, "Holidays come from Google's US holidays calendar; blank "
+            "turns that off", blank="", advanced=True),
+        Opt("holidays_exclude", [], "Holidays never shown: comma-separated, part of the name, e.g. "
+            "Groundhog,Daylight Saving,Tax Day"),
+    ]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.days_before = int(self.settings.opt("occasions_days_before", 7))
-        self.alert_hold = float(self.settings.opt("alert_hold", 600))
-        self.alert_push = self.settings.opt_bool("alert_push", False)
-        self._i = 0
-        raw = os.environ.get("VBHUB_HOLIDAYS_ICS_URL")
-        self.holidays_url = GOOGLE_US_HOLIDAYS if raw is None else raw.strip()
-        self.exclude = [x.strip().lower() for x in str(self.settings.opt("holidays_exclude", "")).split(",") if x.strip()]
+        self.days_before = self.get("occasions_days_before")
+        self.alert_hold = self.get("alert_hold")
+        self.alert_push = self.get("alert_push")
+        self.holidays_url = self.get("holidays_ics_url")
+        self.exclude = [x.lower() for x in self.get("holidays_exclude")]
         self._holiday_text: tuple[float, str] | None = None
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
 
     async def _holiday_feed(self) -> str | None:
         """Google's public holidays calendar, refreshed daily. Failures just mean no automatic holidays."""
@@ -226,23 +224,21 @@ class OccasionsPlugin(_CalendarBase):
 
     # -- rotation --
     async def build(self):
-        today = self._now().date()
+        today = self.today()
         items = await self._upcoming(today)
         if not items:
             return None
         todays = [(e, k) for e, k in items if e.day == today]
         if todays:
-            e, k = todays[self._i % len(todays)]
-            self._i += 1
+            e, k = todays[self.next_turn() % len(todays)]
             return self._grid(e, k)
-        e, k = items[self._i % len(items)]
-        self._i += 1
+        e, k = items[self.next_turn() % len(items)]
         color = {"birthday": "violet", "anniversary": "red"}.get(k) or theme(e.name)[0]
         return countdown_grid(countdown_name(e, k), (e.day - today).days, color)
 
     # -- watch: alerts, and one celebration with an effect each occasion day --
     async def watch(self):
-        now = self._now()
+        now = self.now()
         today = now.date()
         msg = await self._alerts(now)
         if msg:
@@ -252,7 +248,7 @@ class OccasionsPlugin(_CalendarBase):
         from .morning import wake_time
         w = wake_time(self.settings)
         after_morning = now.replace(hour=w.hour, minute=w.minute, second=0, microsecond=0) \
-            + dt.timedelta(seconds=float(self.settings.opt("morning_hold", 900)))
+            + dt.timedelta(seconds=self.get("morning_hold"))
         if now < after_morning:
             return None                      # let the morning summary have its moment first
         for e, k in await self._upcoming(today):
@@ -291,7 +287,7 @@ class OccasionsPlugin(_CalendarBase):
                 when = "TODAY"
             else:
                 mins = round((e.start - now).total_seconds() / 60)
-                when = f"AT {_fmt_time(e.start)}" if mins > 60 or mins <= 0 else f"IN {mins} MIN"
+                when = f"AT {clock(e.start)}" if mins > 60 or mins <= 0 else f"IN {mins} MIN"
             body = render_text(e.name, rows=3).grid
             grid = render_lines(["{red}" * 22], rows=1).grid + body + render_lines([when, "{red}" * 22], rows=2).grid
             if self.alert_push:

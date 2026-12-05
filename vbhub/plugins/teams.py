@@ -10,12 +10,6 @@ Each team gets a screen in turn: record, standing, last result and next game. Du
 screen is the live score, and the big moments interrupt: a goal or a touchdown by your team
 (fireworks), and a win (confetti). Basketball doesn't interrupt for baskets, only for the win.
 
-  VBHUB_TEAMS=hockey/nhl:MIN:green, basketball/nba:MIN:blue,
-              football/college-football:MINN:red, basketball/mens-college-basketball:MINN:red
-              (league path : team abbreviation or ESPN id : tile color : optional name)
-  VBHUB_TABLES=soccer/eng.1        league tables to show (top six), e.g. the Premier League
-  VBHUB_TEAMS_LIVE_INTERVAL=60
-
 Data: ESPN's public site API (unofficial; the same one the NFL and MLB screens use).
 """
 from __future__ import annotations
@@ -24,10 +18,11 @@ import datetime as dt
 import logging
 from dataclasses import dataclass
 
+from ..fmt import clock as fmt_time, parse_time
+from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
-from .nfl import fmt_time, parse_time
 
 SITE = "https://site.api.espn.com/apis/site/v2/sports/"
 STANDINGS = "https://site.api.espn.com/apis/v2/sports/"
@@ -213,18 +208,24 @@ def parse_table(data: dict) -> list[tuple[int, str, int, int]]:
 # ----------------------------------------------------------------- plugin ----
 class TeamsPlugin(Plugin):
     name = "teams"
+    title = "Teams"
+    about = "More teams (ESPN, no key)"
+    options = [
+        Opt("teams", "", "league path : team abbreviation or ESPN id : tile color : optional name, comma-separated",
+            example="hockey/nhl:MIN:green,basketball/nba:MIN:blue,football/college-football:MINN:red,"
+                    "basketball/mens-college-basketball:MINN:red"),
+        Opt("tables", [], "League tables (top five), e.g. soccer/eng.1 for the Premier League",
+            example="soccer/eng.1"),
+        Opt("teams_live_interval", 60.0, "Seconds between live-score checks", low=10),
+    ]
     default_interval = 600
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.teams = parse_teams(str(self.settings.opt("teams", "")))
-        self.tables = [x.strip().lower() for x in str(self.settings.opt("tables", "")).split(",") if x.strip()]
-        self.live_interval = float(self.settings.opt("teams_live_interval", 60))
+        self.teams = parse_teams(self.get("teams"))
+        self.tables = [x.lower() for x in self.get("tables")]
+        self.live_interval = self.get("teams_live_interval")
         self._sleep = self.interval
-        self._i = 0
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(dt.timezone.utc)
 
     def next_sleep(self) -> float:
         return self._sleep
@@ -266,7 +267,7 @@ class TeamsPlugin(Plugin):
 
     # -- interrupts --
     async def watch(self):
-        now = self._now()
+        now = self.now()
         sleep = self.interval
         for t in self.teams:
             try:
@@ -323,10 +324,9 @@ class TeamsPlugin(Plugin):
         screens = [("team", t) for t in self.teams] + [("table", x) for x in self.tables]
         if not screens:
             raise ValueError("set VBHUB_TEAMS (and/or VBHUB_TABLES)")
-        now = self._now()
+        now = self.now()
         for _ in range(len(screens)):
-            kind, what = screens[self._i % len(screens)]
-            self._i += 1
+            kind, what = screens[self.next_turn() % len(screens)]
             try:
                 out = await (self._team(what, now) if kind == "team" else self._table(what))
             except Exception as e:  # noqa: BLE001

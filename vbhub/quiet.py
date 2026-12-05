@@ -6,13 +6,11 @@ During quiet hours a message is written only if it:
   - is the "settle" screen the rotator puts up as quiet hours begin.
 Everything else waits (and expires if it has a TTL).
 
-VBHUB_QUIET_HOURS=22:00-07:00   (blank disables)
-VBHUB_QUIET_SETTLE=calendar     calendar | blank | none | text:GOOD NIGHT
+Settings: VBHUB_QUIET_HOURS (blank turns quiet hours off), _SETTLE, _ALLOW, _MIN_PRIORITY.
 """
 from __future__ import annotations
 
 import datetime as dt
-import os
 import time
 
 from .config import Settings
@@ -38,10 +36,8 @@ class QuietHours:
 
     @classmethod
     def from_settings(cls, s: Settings) -> "QuietHours":
-        allow = tuple(a.strip() for a in str(s.opt("quiet_allow", "cli,web,plugin:nfl")).split(",") if a.strip())
-        raw = os.environ.get("VBHUB_QUIET_HOURS")          # set-but-blank means "off"
-        return cls(_parse_window("22:00-07:00" if raw is None else raw), s.zone,
-                   int(s.opt("quiet_min_priority", 100)), allow, str(s.opt("quiet_settle", "calendar")))
+        return cls(_parse_window(s.get("quiet_hours")), s.zone, s.get("quiet_min_priority"),
+                   tuple(s.get("quiet_allow")), s.get("quiet_settle"))
 
     def _in_window(self, local: dt.datetime) -> bool:
         if not self.window:

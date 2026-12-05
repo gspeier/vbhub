@@ -15,6 +15,8 @@ import json
 import logging
 from pathlib import Path
 
+from .fmt import DAY_KEYS as DAYS
+from .plugins.base import Screens, to_message
 from .render import blank_grid, render_text
 from .scheduler import PRIORITIES, Message
 
@@ -53,7 +55,6 @@ DEFAULT = {
                 "birthdays_next", "forecast", "news", "skywatch", "teams", "playoffs", "air", "lake", "quakes", "releases",
                 "tours", "movies", "dadjoke", "goodnews", "science"],
 }
-DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 def _in_block(b: dict, local: dt.datetime) -> bool:
@@ -68,7 +69,7 @@ class Rotator:
     def __init__(self, settings, scheduler, plugins: dict, quiet=None, store=None, health=None):
         self.settings, self.scheduler, self.plugins = settings, scheduler, plugins
         self.quiet, self.store, self.health = quiet, store, health
-        path = Path(str(settings.opt("rotation_file", "rotation.json")))
+        path = Path(str(settings.get("rotation_file")))
         self.config = json.loads(path.read_text()) if path.exists() else DEFAULT
         self.dwell = float(self.config.get("dwell_seconds", 150))
         self.paused = bool(store.kv_get("rotation:paused", False)) if store else False
@@ -77,7 +78,7 @@ class Rotator:
         self._pos: dict[str, int] = dict(store.kv_get("rotation:pos", {})) if store else {}
         self._wake = asyncio.Event()
         self.last_shown: str | None = None
-        self._follow: tuple[str, object] | None = None    # a screen a plugin asked to show next
+        self._next: list[tuple[str, object]] = []   # the rest of a set of screens, shown on the next turns
         self.last_step_at: float | None = None
 
     # -- state --
@@ -131,43 +132,37 @@ class Rotator:
         floor = cur.hold_priority if cur.hold_priority is not None else cur.priority
         return floor > PRIORITIES["low"]
 
-    def _take_follow_up(self, name: str) -> None:
-        """A plugin can ask for another screen right after its own (art: the painting's caption;
-        flights: its next page). Asked again after each one, so a plugin can chain several."""
-        follow = getattr(self.plugins[name], "follow_up", None)
-        out = follow() if callable(follow) else None
-        self._follow = (name, out) if out is not None else None
+    def _first(self, name: str, out):
+        """A set of screens: the first goes up now, the rest wait for the next turns."""
+        if isinstance(out, Screens):
+            self._next = [(name, s) for s in out[1:]]
+            return out[0] if out else None
+        self._next = []
+        return out
+
+    def _show(self, name: str, out) -> str:
+        msg = to_message(out, name, priority=PRIORITIES["low"], ttl=self.dwell * 1.5)
+        msg.key = "rotation"
+        self.scheduler.submit(msg)
+        self.last_shown = name
+        return name
 
     async def step(self) -> str | None:
         self.last_step_at = dt.datetime.now(dt.timezone.utc).timestamp()
         block, names = self.playlist()
-        if self._follow:
-            name, out = self._follow
-            self._follow = None
-            from .plugins.base import to_message
-            msg = to_message(out, name, priority=PRIORITIES["low"], ttl=self.dwell * 1.5)
-            msg.key = "rotation"
-            self.scheduler.submit(msg)
-            self.last_shown = name
-            if name in self.plugins:
-                self._take_follow_up(name)               # a set of screens (flights' pages) keeps going
-            return name
+        if self._next:
+            name, out = self._next.pop(0)
+            return self._show(name, out)
         if not names:
             return None
         pos = self._pos.get(block, 0)
         for i in range(len(names)):
             name = names[(pos + i) % len(names)]
-            out = await self._build(name)
+            out = self._first(name, await self._build(name))
             if out is None:
                 continue
             self._set_pos(block, pos + i + 1)
-            self._take_follow_up(name)
-            from .plugins.base import to_message
-            msg = to_message(out, name, priority=PRIORITIES["low"], ttl=self.dwell * 1.5)
-            msg.key = "rotation"
-            self.scheduler.submit(msg)
-            self.last_shown = name
-            return name
+            return self._show(name, out)
         self._set_pos(block, pos + 1)
         return None
 
@@ -180,11 +175,9 @@ class Rotator:
         """Put one plugin's current screen up right away (from the control panel)."""
         if name not in self.plugins or not self.plugins[name].rotation:
             raise KeyError(name)
-        out = await self._build(name)
+        out = self._first(name, await self._build(name))     # the rest of a set follows once the hold ends
         if out is None:
             return None
-        from .plugins.base import to_message
-        self._take_follow_up(name)                       # its caption follows once the hold ends
         msg = to_message(out, name, priority=PRIORITIES["normal"], ttl=600)
         msg.hold_seconds, msg.source = 300, f"web:{name}"
         return self.scheduler.submit(msg)
@@ -199,8 +192,9 @@ class Rotator:
             grid = render_text(mode[5:]).grid
         elif mode in self.plugins:
             out = await self._build(mode)
+            if isinstance(out, Screens):
+                out = out[0] if out else None
             if out is not None:
-                from .plugins.base import to_message
                 grid = to_message(out, mode).grid
         if grid is not None:
             self.scheduler.submit(Message(grid=grid, priority=PRIORITIES["normal"], bypass_quiet=True,
@@ -236,8 +230,8 @@ class Rotator:
         if self.last_step_at:
             start = max(start, self.last_step_at + self.dwell)
         out, pos = [], dict(self._pos)
-        if self._follow:
-            out.append({"name": self._follow[0], "at": start, "follow_up": True})
+        for name, _ in self._next:
+            out.append({"name": name, "at": start + len(out) * self.dwell, "follow_up": True})
         while len(out) < count:
             at = start + len(out) * self.dwell
             when = dt.datetime.fromtimestamp(at, self.settings.zone)

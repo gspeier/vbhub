@@ -1,22 +1,17 @@
 """Stock quotes from Finnhub (free API key at finnhub.io; quotes are real-time-ish for US stocks).
 
-VBHUB_FINNHUB_KEY=...            required
-VBHUB_STOCKS_SYMBOLS=SPY,QQQ,DIA up to 5
-VBHUB_STOCKS_WEEKENDS=false      skip the stocks screen on weekends
-VBHUB_PORTFOLIO=AAPL:50,MSFT:20  your holdings as SYMBOL:shares (optional, up to 20). Adds a
-                                 "my portfolio" screen with today's change as a percentage and
-                                 your best and worst movers, plus pages of your holdings' prices.
-                                 Share counts stay in .env; the board never shows dollar amounts.
-
-Screens take turns, one per rotation slot: markets, portfolio, holdings 1, holdings 2, ...
+Turns alternate between the markets screen and, if you list your holdings, your portfolio: today's
+change as a percentage with your best and worst movers, then the pages of your holdings' prices
+right after it. Share counts stay in .env; the board never shows dollar amounts.
 """
 from __future__ import annotations
 
 import datetime as dt
 from zoneinfo import ZoneInfo
 
+from ..options import Opt
 from ..render import lr, render_lines
-from .base import Plugin
+from .base import Plugin, Screens
 
 URL = "https://finnhub.io/api/v1/quote"
 NY = ZoneInfo("America/New_York")
@@ -85,13 +80,16 @@ def portfolio_grid(pct: float, moves: list[tuple[str, float]], state: str):
 
 class StocksPlugin(Plugin):
     name = "stocks"
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self._i = 0
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(dt.timezone.utc)
+    title = "Markets"
+    about = "Stocks (free key at finnhub.io)"
+    options = [
+        Opt("finnhub_key", None, "", kind="secret"),
+        Opt("stocks_symbols", ["SPY", "QQQ", "DIA"], "Up to 5 symbols for the markets screen"),
+        Opt("stocks_weekends", False, "Show the markets on weekends too"),
+        Opt("portfolio", "", "Your holdings, SYMBOL:shares, comma-separated (up to 20), e.g. AAPL:50,MSFT:20. "
+            "Adds a \"my portfolio\" screen with today's change as a percentage, best and worst movers, and "
+            "pages of your holdings' prices. Never shows dollars."),
+    ]
 
     async def _quotes(self, symbols: list[str], key: str, ttl: float) -> tuple[dict[str, dict], dt.datetime | None]:
         quotes, newest = {}, None
@@ -106,34 +104,29 @@ class StocksPlugin(Plugin):
         return quotes, newest
 
     async def build(self):
-        key = self.settings.opt("finnhub_key")
+        key = self.get("finnhub_key")
         if not key:
             raise ValueError("set VBHUB_FINNHUB_KEY (free at finnhub.io)")
-        now = self._now()
-        if now.astimezone(NY).weekday() >= 5 and not self.settings.opt_bool("stocks_weekends", False):
+        now = self.now()
+        if now.astimezone(NY).weekday() >= 5 and not self.get("stocks_weekends"):
             return None
-        symbols = [s.strip().upper() for s in str(self.settings.opt("stocks_symbols", "SPY,QQQ,DIA")).split(",") if s.strip()][:5]
-        holdings = parse_portfolio(str(self.settings.opt("portfolio", "")))
+        symbols = [s.upper() for s in self.get("stocks_symbols")][:5]
+        holdings = parse_portfolio(self.get("portfolio"))
         ttl = 60 if market_state(now) == "OPEN" else 1800
         quotes, newest = await self._quotes(list(dict.fromkeys(symbols + list(holdings))), key, ttl)
         state = market_state(now, newest)
 
         held = [s for s in holdings if s in quotes]
-        pages = [held[i:i + 5] for i in range(0, len(held), 5)]
-        screens = ["markets"] + (["portfolio"] if held else []) + [f"page{i}" for i in range(len(pages))]
-        screen = screens[self._i % len(screens)]
-        self._i += 1
-
-        if screen == "portfolio":
-            pct = portfolio_change(holdings, quotes)
-            if pct is not None:
-                return portfolio_grid(pct, [(s, float(quotes[s].get("dp") or 0)) for s in held], state)
-            screen = "markets"
-        if screen.startswith("page"):
-            i = int(screen[4:])
-            head = lr(f"{{violet}} HOLDINGS {i + 1}/{len(pages)}" if len(pages) > 1 else "{violet} HOLDINGS", state)
-            rows = [quote_row(s, float(quotes[s]["c"]), float(quotes[s].get("dp") or 0)) for s in pages[i]]
-            return render_lines([head] + rows, align="left").grid
+        pct = portfolio_change(holdings, quotes) if held else None
+        if pct is not None and self.next_turn() % 2:              # the portfolio, then its pages right after
+            pages = [held[i:i + 5] for i in range(0, len(held), 5)]
+            out = Screens(portfolio_grid(pct, [(s, float(quotes[s].get("dp") or 0)) for s in held], state))
+            for i, page in enumerate(pages):
+                head = lr(f"{{violet}} HOLDINGS {i + 1}/{len(pages)}" if len(pages) > 1 else "{violet} HOLDINGS",
+                          state)
+                rows = [quote_row(s, float(quotes[s]["c"]), float(quotes[s].get("dp") or 0)) for s in page]
+                out.append(render_lines([head] + rows, align="left").grid)
+            return out
         rows = [quote_row(s, float(quotes[s]["c"]), float(quotes[s].get("dp") or 0)) for s in symbols if s in quotes]
         if not rows:
             return None

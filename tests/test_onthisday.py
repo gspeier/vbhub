@@ -1,43 +1,11 @@
-"""Quote of the day, on this day, and the Prince facts."""
+"""On this day: history and born today."""
 import asyncio
 import datetime as dt
-import json
 
 from vbhub.config import Settings
-from vbhub.plugins.facts import BUNDLED as FACTS, load_facts
 from vbhub.plugins.onthisday import OnThisDayPlugin, board_text, person_name
-from vbhub.plugins.quote import BUNDLED as QUOTES, QuotePlugin, load_quotes
 from vbhub.render import grid_to_text, to_ascii
 from vbhub.store import Store
-
-
-def test_every_quote_and_prince_fact_fits():
-    assert len(load_quotes(QUOTES)) == len(json.loads(QUOTES.read_text())["quotes"]) >= 40
-    topics, facts = load_facts(FACTS)
-    assert topics["prince"]["label"] == "PRINCE"
-    assert sum(f["topic"] == "prince" for f in facts) == sum(
-        f["topic"] == "prince" for f in json.loads(FACTS.read_text())["facts"]) >= 15
-
-
-class FakeQuote(QuotePlugin):
-    def __init__(self, day):
-        super().__init__(Settings(), None)
-        self.day = day
-
-    def _today(self):
-        return self.day
-
-
-def test_quote_is_the_same_all_day_and_changes_daily():
-    p = FakeQuote(dt.date(2026, 12, 2))
-    a, b = to_ascii(asyncio.run(p.build())), to_ascii(asyncio.run(p.build()))
-    assert a == b and '"' in a
-    p.day = dt.date(2026, 12, 3)
-    assert to_ascii(asyncio.run(p.build())) != a
-    n = len(load_quotes(QUOTES))
-    seen = {p.quote_for(dt.date(2026, 1, 1) + dt.timedelta(days=i))["text"] for i in range(n)}
-    assert len(seen) == n                                   # every quote before any repeats
-
 
 FEED = {
     "selected": [
@@ -60,6 +28,8 @@ FEED = {
          "pages": [{"titles": {"canonical": "B", "normalized": "Bartholomew Featherstonehaugh-Smythe"}}]},
     ],
 }
+
+
 VIEWS = {"Britney_Spears": 900000, "Lucy_Liu": 300000, "Georges_Seurat": 120000, "Someone_Obscure_%28official%29": 40}
 
 
@@ -68,12 +38,11 @@ class FakeToday(OnThisDayPlugin):
         super().__init__(Settings(tz="America/Chicago"), None, Store(":memory:"))
         self.calls, self.views_down = [], views_down
 
-    def _today(self):
+    def today(self):
         return dt.date(2026, 12, 2)
 
     async def fetch_json(self, url, params=None, ttl=0, headers=None):
         self.calls.append(url)
-        assert headers and "vbhub" in headers["User-Agent"]
         if "onthisday" in url:
             assert url.endswith("/12/02")
             return FEED

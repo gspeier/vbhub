@@ -5,8 +5,8 @@
   19 LENA ORTIZ
    1 NOAH              16      <- the age they turn, when the description has "born 2011"
 
-Today's birthdays get a violet tile in the first column. More than five in a month: the screen
-pages ("MARCH BIRTHDAYS 1/2", then 2/2 the next time round). A month with no birthdays is skipped.
+Today's birthdays get a violet tile in the first column. More than five in a month: the pages show
+back to back ("MARCH BIRTHDAYS 1/2", then 2/2 on the next turn). A month with no birthdays is skipped.
 #private events never show. Anniversaries and holidays aren't listed; occasions covers those.
 
 Two rotation entries: "birthdays" (this month) and "birthdays_next" (next month).
@@ -15,14 +15,14 @@ from __future__ import annotations
 
 import datetime as dt
 
+from ..fmt import MONTH_NAMES as MONTHS
 from ..render import render_lines
+from .base import Screens
 from .calendar import _CalendarBase
 from .occasions import kind_of, person, years_since
 
 COLS = 22
 PER_PAGE = 5
-MONTHS = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
-          "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"]
 
 
 def month_span(today: dt.date, offset: int) -> tuple[dt.date, dt.date]:
@@ -48,14 +48,9 @@ def row(day: int, who: str, age: int | None, today: bool) -> str:
 
 class BirthdaysPlugin(_CalendarBase):
     name = "birthdays"
+    title = "Birthdays this month"
+    about = "Birthdays this month and next (#birthday events on the family calendar)"
     offset = 0                                   # months from now
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self._i = 0
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
 
     async def month_list(self, today: dt.date) -> tuple[str, list[tuple[dt.date, str, int | None]]]:
         start, end = month_span(today, self.offset)
@@ -72,18 +67,20 @@ class BirthdaysPlugin(_CalendarBase):
         return MONTHS[start.month - 1], out
 
     async def build(self):
-        today = self._now().date()
+        today = self.today()
         month, people = await self.month_list(today)
         if not people:
             return None
         pages = [people[i:i + PER_PAGE] for i in range(0, len(people), PER_PAGE)]
-        n = self._i % len(pages)
-        self._i += 1
-        lines = [header(month, n + 1, len(pages))]
-        lines += [(row(d.day, who, age, d == today), "left") for d, who, age in pages[n]]
-        return render_lines(lines, valign="top").grid
+        out = Screens()
+        for n, page in enumerate(pages):
+            lines = [header(month, n + 1, len(pages))]
+            lines += [(row(d.day, who, age, d == today), "left") for d, who, age in page]
+            out.append(render_lines(lines, valign="top").grid)
+        return out if len(out) > 1 else out[0]
 
 
 class NextMonthBirthdaysPlugin(BirthdaysPlugin):
     name = "birthdays_next"
+    title = "Birthdays next month"
     offset = 1

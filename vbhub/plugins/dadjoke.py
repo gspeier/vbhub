@@ -14,11 +14,10 @@ from __future__ import annotations
 import re
 
 from ..render import render_lines, render_text
-from .base import Plugin
+from .base import Plugin, Screens
 
 URL = "https://icanhazdadjoke.com/"
-HEADERS = {"Accept": "application/json",
-           "User-Agent": "vbhub (personal Vestaboard hub; https://github.com/gspeier/vbhub)"}
+HEADERS = {"Accept": "application/json"}
 
 
 def split_joke(joke: str) -> tuple[str, str | None]:
@@ -38,14 +37,8 @@ def fits(text: str, rows: int) -> bool:
 
 class DadJokePlugin(Plugin):
     name = "dadjoke"
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self._punchline = None
-
-    def follow_up(self):
-        out, self._punchline = self._punchline, None
-        return out
+    title = "Dad joke"
+    about = "A dad joke (icanhazdadjoke.com, no key): the setup, then the punchline on the next screen"
 
     async def build(self):
         seen = self.kv("seen", [])
@@ -58,6 +51,6 @@ class DadJokePlugin(Plugin):
             if not fits(setup, 5) or (punch and not fits(punch, 6)):
                 continue
             self.kv_set("seen", (seen + [jid])[-500:])
-            self._punchline = render_text(punch).grid if punch else None
-            return render_lines(["{yellow} DAD JOKE"], rows=1).grid + render_text(setup, rows=5).grid
+            return Screens(render_lines(["{yellow} DAD JOKE"], rows=1).grid + render_text(setup, rows=5).grid,
+                           render_text(punch).grid if punch else None)
         return None

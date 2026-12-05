@@ -9,14 +9,12 @@
 
 The report (the "CLI" product, free, no key) is issued every morning for the main climate stations.
 The season runs from July 1; the screen shows from October through April.
-
-  VBHUB_SNOW_STATION=MSP       the report's location: MSP, DLH (Duluth), INL, STC, ORD, DEN, ...
 """
 from __future__ import annotations
 
-import datetime as dt
 import re
 
+from ..options import Opt
 from ..render import lr, render_lines
 from .base import Plugin
 from .nws import HEADERS
@@ -74,9 +72,9 @@ def snow_grid(station: str, s: dict):
 
 class SnowfallPlugin(Plugin):
     name = "snowfall"
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
+    title = "Snow season"
+    about = "Snow season vs normal, from the NWS daily climate report"
+    options = [Opt("snow_station", "MSP", "The report's location: MSP, DLH (Duluth), INL, STC, ORD, DEN, ...")]
 
     async def latest(self, station: str) -> str:
         listing = await self.fetch_json(f"{API}/types/CLI/locations/{station}", ttl=3600, headers=HEADERS)
@@ -88,8 +86,8 @@ class SnowfallPlugin(Plugin):
         return str(product.get("productText") or "")
 
     async def build(self):
-        if self._now().month in (5, 6, 7, 8, 9):
+        if self.now().month in (5, 6, 7, 8, 9):
             return None
-        station = str(self.settings.opt("snow_station", "MSP")).upper()
+        station = self.get("snow_station").upper()
         s = parse_cli(await self.latest(station))
         return snow_grid(station, s) if s else None

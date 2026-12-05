@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import datetime as dt
 
+from ..fmt import DAYS
 from ..render import cell_len
 from .base import Plugin
 from .weather import URL, all_places, temp_color
 
-DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 COND_W = 8                                     # room left for the sky after "■ THU 34/21   "
 # WMO weather codes -> at most 8 letters
 SHORT = {
@@ -59,19 +59,16 @@ def forecast_lines(data: dict, label: str, units: str = "fahrenheit", days: int 
 
 class ForecastPlugin(Plugin):
     name = "forecast"
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self.peers: dict = {}          # set by the app: the trip plugin, for travel destinations
-        self._i = 0
+    title = "5-day forecast"
+    about = "Five-day forecast for home, VBHUB_WEATHER_PLACES and trip destinations (Open-Meteo, no key)"
+    uses = ("trip",)                   # travel destinations from the family calendar
 
     async def build(self):
         places = await all_places(self.settings, self.peers)
         if not places:
             raise ValueError("set VBHUB_WEATHER_LAT and VBHUB_WEATHER_LON")
-        place = places[self._i % len(places)]
-        self._i += 1
-        units = str(self.settings.opt("weather_units", "fahrenheit")).lower()
+        place = places[self.next_turn() % len(places)]
+        units = self.get("weather_units")
         params = {
             "latitude": place["lat"], "longitude": place["lon"],
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",

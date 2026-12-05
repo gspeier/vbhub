@@ -18,7 +18,11 @@ from vbhub.render import grid_to_text
 from vbhub.store import Store
 
 TEAM, AUD = "ourfamily.cloudflareaccess.com", "aud-tag-123"
+
+
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
 OTHER = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
@@ -46,32 +50,6 @@ def verify(tok):
     return asyncio.run(CloudflareAccess(TEAM, AUD, cf_http([])).verify(tok))
 
 
-def test_valid_token():
-    assert verify(token("alex@example.com"))["email"] == "alex@example.com"
-
-
-@pytest.mark.parametrize("bad", [
-    lambda: token("x@example.com", aud="someone-elses-app"),
-    lambda: token("x@example.com", iss="https://evil.cloudflareaccess.com"),
-    lambda: token("x@example.com", exp=-120),
-    lambda: token("x@example.com", key=OTHER),            # forged: right kid, wrong signing key
-    lambda: token("x@example.com", kid="nope"),
-    lambda: "not-a-jwt",
-])
-def test_bad_tokens_rejected(bad):
-    with pytest.raises(AccessDenied) as e:
-        verify(bad())
-    assert e.value.status == 401
-
-
-def test_keys_are_cached():
-    fetches = []
-    cf = CloudflareAccess(TEAM, AUD, cf_http(fetches))
-    for _ in range(3):
-        asyncio.run(cf.verify(token("alex@example.com")))
-    assert fetches == [f"https://{TEAM}/cdn-cgi/access/certs"]
-
-
 # ------------------------------------------------------------- the app ----
 @pytest.fixture
 def app_env(tmp_path, monkeypatch):
@@ -96,6 +74,32 @@ def app_env(tmp_path, monkeypatch):
 
 def cf(email):
     return {"Cf-Access-Jwt-Assertion": token(email), "Cf-Ray": "abc123"}
+
+
+def test_valid_token():
+    assert verify(token("alex@example.com"))["email"] == "alex@example.com"
+
+
+@pytest.mark.parametrize("bad", [
+    lambda: token("x@example.com", aud="someone-elses-app"),
+    lambda: token("x@example.com", iss="https://evil.cloudflareaccess.com"),
+    lambda: token("x@example.com", exp=-120),
+    lambda: token("x@example.com", key=OTHER),            # forged: right kid, wrong signing key
+    lambda: token("x@example.com", kid="nope"),
+    lambda: "not-a-jwt",
+])
+def test_bad_tokens_rejected(bad):
+    with pytest.raises(AccessDenied) as e:
+        verify(bad())
+    assert e.value.status == 401
+
+
+def test_keys_are_cached():
+    fetches = []
+    cf = CloudflareAccess(TEAM, AUD, cf_http(fetches))
+    for _ in range(3):
+        asyncio.run(cf.verify(token("alex@example.com")))
+    assert fetches == [f"https://{TEAM}/cdn-cgi/access/certs"]
 
 
 def test_cloudflare_requests_must_be_signed(app_env):
@@ -153,7 +157,7 @@ def test_one_waiting_post_each_and_take_it_back(app_env):
     c, _, app = app_env
     app.state.scheduler.last_write_at = 10**12            # freeze the board so posts wait
     alex = cf("alex@example.com")
-    a = c.post("/family/post", headers=alex, json={"text": "first"}).json()
+    c.post("/family/post", headers=alex, json={"text": "first"})
     b = c.post("/family/post", headers=alex, json={"text": "second"}).json()
     waiting = [p for p in c.get("/family/me", headers=alex).json()["posts"] if p["state"] == "waiting"]
     assert [p["id"] for p in waiting] == [b["id"]]       # the new one replaced the old

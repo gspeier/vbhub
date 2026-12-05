@@ -31,6 +31,7 @@ import sys
 import time
 
 from .. import effects
+from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import Message
 from .base import Plugin
@@ -176,25 +177,37 @@ def describe(devices: list, units: str = "F", ignore: list[str] | None = None) -
 
 class SmokerPlugin(Plugin):
     name = "smoker"
+    title = "Smoker"
+    about = "Smoker: fireboard | meater | push (for FireBoard, run scripts/setup-fireboard.sh; it fills these in)"
+    options = [
+        Opt("smoker_source", "push", "", choices=("fireboard", "meater", "push")),
+        Opt("smoker_units", "F", "F or C"),
+        Opt("fireboard_token", None, "", kind="secret"),
+        Opt("fireboard_ignore", ["Spark"], "FireBoards never shown (comma-separated, part of the title). "
+            "Spark is the instant-read thermometer."),
+        Opt("smoker_pit_low", 200.0, "Pit alert range, low end"),
+        Opt("smoker_pit_high", 300.0, "Pit alert range, high end"),
+        Opt("smoker_pit_ranges", [], "Per FireBoard (by its title in the FireBoard app), e.g. Yoder:200-300"),
+        Opt("meater_email", "", ""),
+        Opt("meater_password", None, "", kind="secret"),
+    ]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        o = self.settings.opt
-        self.source = str(o("smoker_source", "push")).lower()
-        self.units = str(o("smoker_units", "F")).upper()[:1]
-        self.pit_low = float(o("smoker_pit_low", 200))
-        self.pit_high = float(o("smoker_pit_high", 300))
+        self.source = self.get("smoker_source")
+        self.units = self.get("smoker_units").upper()[:1]
+        self.pit_low = self.get("smoker_pit_low")
+        self.pit_high = self.get("smoker_pit_high")
         self.pit_ranges: dict[str, tuple[float, float]] = {}
-        for spec in str(o("smoker_pit_ranges", "")).split(","):
+        for spec in self.get("smoker_pit_ranges"):
             m = re.match(r"\s*(.+?)\s*:\s*(\d+)\s*-\s*(\d+)\s*$", spec)
             if m:
                 self.pit_ranges[short_name(m.group(1))] = (float(m.group(2)), float(m.group(3)))
-        self.ignore = [x.strip().lower() for x in str(o("fireboard_ignore", "Spark")).split(",") if x.strip()]
+        self.ignore = [x.lower() for x in self.get("fireboard_ignore")]
         self.devices: dict[str, dict] = {}
         self._token: str | None = None
         self._pit_bad: dict[str, int] = {}
         self._pit_alert_at: dict[str, float] = {}
-        self._i = 0
 
     # -- intake --
     def _ingest(self, name: str, pit, probes: list[dict]) -> None:
@@ -216,8 +229,8 @@ class SmokerPlugin(Plugin):
 
     async def _poll_meater(self) -> None:
         if not self._token:
-            r = await self.http.post(f"{MEATER}/login", json={"email": self.settings.opt("meater_email"),
-                                                              "password": self.settings.opt("meater_password")}, timeout=15)
+            r = await self.http.post(f"{MEATER}/login", json={"email": self.get("meater_email"),
+                                                              "password": self.get("meater_password")}, timeout=15)
             r.raise_for_status()
             self._token = r.json()["data"]["token"]
         r = await self.http.get(f"{MEATER}/devices", headers={"Authorization": f"Bearer {self._token}"}, timeout=15)
@@ -238,7 +251,7 @@ class SmokerPlugin(Plugin):
             self._ingest("MEATER", None, probes)   # MEATER's "ambient" is near the meat, not the pit
 
     async def _poll_fireboard(self) -> None:
-        token = self.settings.opt("fireboard_token")
+        token = self.get("fireboard_token")
         if not token:
             raise ValueError("set VBHUB_FIREBOARD_TOKEN (run scripts/setup-fireboard.sh)")
         r = await self.http.get(FIREBOARD, headers={"Authorization": f"Token {token}"}, timeout=15)
@@ -310,12 +323,11 @@ class SmokerPlugin(Plugin):
         cooks = self.active()
         if not cooks:
             return None   # nothing cooking: skipped in the rotation
-        name, st = cooks[self._i % len(cooks)]
-        self._i += 1
+        name, st = cooks[self.next_turn() % len(cooks)]
         return self._screen(name, st)
 
 
 if __name__ == "__main__":   # describe a devices.json from stdin
-    import os
-    ig = [x.strip().lower() for x in os.environ.get("VBHUB_FIREBOARD_IGNORE", "Spark").split(",") if x.strip()]
+    from ..options import get
+    ig = [x.lower() for x in get("fireboard_ignore")]
     print("\n".join(describe(json.load(sys.stdin), ignore=ig)))

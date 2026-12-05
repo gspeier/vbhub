@@ -11,20 +11,19 @@ dates it interrupts once ("TOUR NEWS ... 12 NEW DATES"). Ticketmaster covers Nor
 UK and Ireland, most of Europe, Australia and New Zealand; shows sold elsewhere won't appear.
 
 Needs a free key: https://developer-acct.ticketmaster.com/user/register (the "Consumer Key").
-  VBHUB_TICKETMASTER_KEY=...
-  VBHUB_TOUR_ARTISTS=Radiohead,Taylor Swift      defaults to VBHUB_MUSIC_ARTISTS
 """
 from __future__ import annotations
 
 import datetime as dt
 import logging
 
+from ..fmt import MONTHS, month_day
+from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
 
 API = "https://app.ticketmaster.com/discovery/v2/"
-MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 log = logging.getLogger("vbhub.tours")
 
 
@@ -63,20 +62,24 @@ def news_grid(artist: str, new: list[dict]):
     d = dt.date.fromisoformat(first["date"])
     lines = ["{orange}{orange} TOUR NEWS {orange}{orange}", artist.upper()[:22],
              f"{len(new)} NEW DATE{'S' if len(new) != 1 else ''}",
-             lr("FIRST", f"{MONTHS[d.month - 1]} {d.day}"), first["city"][:22]]
+             lr("FIRST", month_day(d)), first["city"][:22]]
     return render_lines(lines).grid
 
 
 class ToursPlugin(Plugin):
     name = "tours"
+    title = "Tour dates"
+    about = "Tour dates worldwide (free Ticketmaster \"Consumer Key\": developer-acct.ticketmaster.com)"
+    options = [
+        Opt("ticketmaster_key", None, "", kind="secret"),
+        Opt("tour_artists", [], "Artists to follow on tour (default: VBHUB_MUSIC_ARTISTS)"),
+    ]
     default_interval = 6 * 3600
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        spec = self.settings.opt("tour_artists") or self.settings.opt("music_artists", "")
-        self.artists = [x.strip() for x in str(spec).split(",") if x.strip()]
-        self.key = self.settings.opt("ticketmaster_key")
-        self._i = 0
+        self.artists = self.get("tour_artists") or self.get("music_artists")
+        self.key = self.get("ticketmaster_key")
 
     async def _get(self, path: str, params: dict) -> dict:
         return await self.fetch_json(API + path, {**params, "apikey": self.key}, ttl=3 * 3600)
@@ -107,8 +110,7 @@ class ToursPlugin(Plugin):
         if not self.artists:
             raise ValueError("set VBHUB_TOUR_ARTISTS or VBHUB_MUSIC_ARTISTS")
         for _ in range(len(self.artists)):
-            name = self.artists[self._i % len(self.artists)]
-            self._i += 1
+            name = self.artists[self.next_turn() % len(self.artists)]
             try:
                 shows = await self.shows(name)
             except Exception as e:  # noqa: BLE001

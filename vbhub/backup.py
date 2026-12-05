@@ -134,24 +134,24 @@ def write_status(dest: Path, ok: bool, remote: str, archive: Path | None, error:
 def main(argv=None) -> None:
     from dotenv import load_dotenv
     load_dotenv(".env", override=False)
+    from .options import get
     ap = argparse.ArgumentParser(prog="vbhub-backup")
-    ap.add_argument("--dest", default=os.environ.get("VBHUB_BACKUP_DIR", "backups"))
-    ap.add_argument("--keep", type=int, default=int(os.environ.get("VBHUB_BACKUP_KEEP", 30)))
+    ap.add_argument("--dest", default=get("backup_dir"))
+    ap.add_argument("--keep", type=int, default=get("backup_keep"))
     ap.add_argument("--no-upload", action="store_true", help="local backup only")
     args = ap.parse_args(argv)
     dest = Path(args.dest)
-    out = backup(Path.cwd(), dest, os.environ.get("VBHUB_DB_PATH", "vbhub.db"), args.keep)
+    out = backup(Path.cwd(), dest, get("db_path"), args.keep)
     print(f"backed up to {out}")
     sys_at = system_snapshot_time(dest)
     if sys_at is None or time.time() - sys_at > 3 * 86400:
         print("note: the Pi's system settings aren't in this backup (run sudo ./scripts/install.sh once)")
 
-    remote = (os.environ.get("VBHUB_BACKUP_REMOTE") or "").strip()
+    remote = get("backup_remote")
     if not remote or args.no_upload:
         return
     try:
-        upload(out, remote, int(os.environ.get("VBHUB_BACKUP_REMOTE_KEEP_DAYS", 0)),
-               os.environ.get("VBHUB_RCLONE", "rclone"))
+        upload(out, remote, get("backup_remote_keep_days"), get("rclone"))
     except FileNotFoundError:
         write_status(dest, False, remote, out, "rclone isn't installed (see docs/backups.md)")
         sys.exit("upload failed: rclone isn't installed (see docs/backups.md)")

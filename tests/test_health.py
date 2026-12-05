@@ -1,4 +1,4 @@
-"""Apple Health rings: per-person keys and service tokens, the rings screen, celebrations."""
+"""Apple Health: keys and service tokens, rings, workouts, streaks and celebrations."""
 import asyncio
 import datetime as dt
 import json
@@ -7,18 +7,56 @@ import time
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from test_family import AUD, KEY, TEAM, cf_http, token
 
 from vbhub.api import create_app
 from vbhub.config import Settings
 from vbhub.drivers import VirtualDriver
-from vbhub.plugins.health import HealthPlugin, distance_of, minutes_of, rings_rows
+from vbhub.plugins.health import (
+    HealthPlugin,
+    clean_type,
+    distance_of,
+    minutes_of,
+    rings_rows,
+)
 from vbhub.render import grid_to_text, render_lines, to_ascii
 from vbhub.store import Store
 
-from test_family_access import AUD, KEY, TEAM, cf_http, token
+
+def test_health_streaks_and_dedupe():
+    s = Settings(plugins=["health"])
+    p = HealthPlugin(s, None, Store(":memory:"))
+    ev = lambda **kw: asyncio.run(p.handle_event({"person": "Jordan", **kw}))
+    assert ev(minutes="5", date="2026-11-29") is None                 # below threshold
+    first = ev(minutes="42 min", type="HKWorkoutActivityTypeRunning", date="2026-11-30")
+    assert "42 MIN RUNNING" in grid_to_text(render_lines(first).grid)
+    assert ev(minutes=42, date="2026-11-30") is None                  # already celebrated
+    more = ev(minutes=60, date="2026-11-30")                          # more today: celebrate again
+    assert "STREAK" not in grid_to_text(render_lines(more).grid)
+    nxt = ev(minutes=30, type="Yoga", date="2026-12-01")
+    assert "2 DAY STREAK" in grid_to_text(render_lines(nxt).grid)
+    assert ev(minutes=20, date="2026-12-05") is not None              # gap resets streak
+    assert clean_type("TraditionalStrengthTraining") == "TRADITIONAL STRENGTH TRAINING"
+
+
+def test_health_event_endpoint():
+    s = Settings(driver="virtual", min_interval=0.01, plugins=["health"])
+    d = VirtualDriver(echo=False)
+    with TestClient(create_app(s, driver=d, store=Store(":memory:"))) as c:
+        r = c.post("/events/health", json={"person": "Jordan", "minutes": 35, "type": "Cycling"})
+        assert r.status_code == 200 and r.json()["queued"]
+        assert c.post("/events/health", json={"minutes": 35}).status_code == 422
+        assert c.post("/events/weather", json={}).status_code == 404
+        time.sleep(0.2)
+        assert "JORDAN" in grid_to_text(d.grid) or "JORDAN" in to_ascii(d.grid)
+
 
 HEALTH_AUD = "health-aud-456"
+
+
 MER_KEY = "mer-health-key-0123456789abcdef"
+
+
 DAD_KEY = "dad-health-key-0123456789abcdef"
 
 
@@ -90,7 +128,7 @@ def test_admin_can_post_for_anyone_and_rings_never_shrink(hub):
 def test_new_workout_celebrates_once_with_streak(hub):
     _, plugin = hub
     ev = lambda **kw: asyncio.run(plugin.handle_event({"person": "MOM", **kw}))
-    yday = (plugin._today() - dt.timedelta(days=1)).isoformat()
+    yday = (plugin.today() - dt.timedelta(days=1)).isoformat()
     ev(exercise=25, date=yday)
     first = ev(exercise=42, workout_type="HKWorkoutActivityTypeRunning", workout_minutes="0:42:10",
                workout_distance="5.12 mi", workout_end="6:15 PM")

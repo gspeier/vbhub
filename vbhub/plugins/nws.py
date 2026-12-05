@@ -7,17 +7,13 @@ Checks every 5 minutes for home, VBHUB_WEATHER_PLACES (the cabin) and any US tri
     through quiet hours; the rest wait for morning if it's quiet.
   - Every active warning, watch or advisory, anywhere on the list, shows in the rotation until it
     ends. With nothing active, the screen is skipped.
-
-Config:
-  VBHUB_NWS_URGENT   warnings that get through quiet hours (default: tornado, blizzard,
-                     extreme wind, ice storm, flash flood, severe thunderstorm)
-  VBHUB_NWS_SKIP     alert names never shown (comma-separated, part of the name), e.g. Frost Advisory
 """
 from __future__ import annotations
 
 import datetime as dt
 import logging
 
+from ..options import Opt
 from ..render import lr, render_lines, render_text
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -25,9 +21,9 @@ from .weather import all_places
 
 log = logging.getLogger("vbhub.nws")
 URL = "https://api.weather.gov/alerts/active"
-HEADERS = {"User-Agent": "vbhub/0.5 (home Vestaboard hub; github.com/gspeier/vbhub)",
-           "Accept": "application/geo+json"}
-DEFAULT_URGENT = "Tornado Warning,Blizzard Warning,Extreme Wind Warning,Ice Storm Warning,Flash Flood Warning,Severe Thunderstorm Warning"
+HEADERS = {"Accept": "application/geo+json"}     # the NWS also wants the hub's User-Agent (set for all)
+DEFAULT_URGENT = ["Tornado Warning", "Blizzard Warning", "Extreme Wind Warning", "Ice Storm Warning",
+                  "Flash Flood Warning", "Severe Thunderstorm Warning"]
 SHORT = [("WINTER WEATHER", "WINTER WX"), ("THUNDERSTORM", "T-STORM"), ("ADVISORY", "ADVISORY"),
          ("SPECIAL WEATHER STATEMENT", "WEATHER STATEMENT")]
 
@@ -80,13 +76,19 @@ def alerts_screen(alerts: list[dict], zone):
 
 class NWSPlugin(Plugin):
     name = "nws"
+    title = "Weather alerts"
+    about = "Weather alerts (National Weather Service; US places only). Warnings at home interrupt the board."
+    options = [
+        Opt("nws_urgent", DEFAULT_URGENT, "Warnings that get through quiet hours"),
+        Opt("nws_skip", [], "Alerts never shown: comma-separated, part of the name (e.g. Frost Advisory)"),
+    ]
+    uses = ("trip",)                   # US trip destinations get alerts too
     default_interval = 300
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.peers: dict = {}
-        self.urgent = [w.strip().lower() for w in str(self.settings.opt("nws_urgent", DEFAULT_URGENT)).split(",") if w.strip()]
-        self.skip = [w.strip().lower() for w in str(self.settings.opt("nws_skip", "")).split(",") if w.strip()]
+        self.urgent = [w.lower() for w in self.get("nws_urgent")]
+        self.skip = [w.lower() for w in self.get("nws_skip")]
 
     async def active(self) -> list[dict]:
         """Every active alert for our US places, newest first: [{id, event, place, ends, home}]."""

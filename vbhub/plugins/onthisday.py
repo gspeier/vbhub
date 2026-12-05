@@ -9,13 +9,6 @@
 History comes from Wikipedia's editor-picked list for the date, one event per turn, skipping
 grim ones (wars, disasters, deaths) by default. Births are ranked by how many people read each
 person's Wikipedia page last month, so you see names you know. Fetched once a day.
-
-Config:
-  VBHUB_ONTHISDAY_SKIP    comma-separated words; events mentioning any are skipped. Whole words,
-                          or a stem ending in * (bomb* matches bombing). Blank = skip nothing.
-                          Default: killed,massacre*,murder*,bomb*,terror*,dies,died,death*,executed,
-                          genocide*,shooting*,assassinat*,crash*,war,wars,attack*,disaster*
-  VBHUB_ONTHISDAY_BIRTHS  how many birthdays to list (1-5, default 5)
 """
 from __future__ import annotations
 
@@ -23,9 +16,10 @@ import asyncio
 import datetime as dt
 import logging
 import re
-import unicodedata
 from urllib.parse import quote
 
+from ..fmt import board_text, month_day
+from ..options import Opt
 from ..render import RenderError, lr, render_lines, render_text
 from .base import Plugin
 
@@ -33,19 +27,9 @@ log = logging.getLogger("vbhub.onthisday")
 FEED = "https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/{m:02d}/{d:02d}"
 VIEWS = ("https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/"
          "{title}/monthly/{start}/{end}")
-# Wikimedia refuses requests that don't identify themselves with a full https:// contact (403).
-HEADERS = {"User-Agent": "vbhub/0.5 (home Vestaboard hub; https://github.com/gspeier/vbhub)"}
-DEFAULT_SKIP = ("killed,massacre*,murder*,bomb*,terror*,dies,died,death*,executed,genocide*,shooting*,"
-                "assassinat*,crash*,war,wars,attack*,disaster*")
-BOARD_PUNCT = set(" !@#$()-+&=;:'\"%,./?")
+DEFAULT_SKIP = ["killed", "massacre*", "murder*", "bomb*", "terror*", "dies", "died", "death*", "executed",
+                "genocide*", "shooting*", "assassinat*", "crash*", "war", "wars", "attack*", "disaster*"]
 NAME_ROOM = 17            # 22 columns, minus a space and a four-digit year
-
-
-def board_text(s: str) -> str:
-    """Accents folded to plain letters, anything the board can't show dropped."""
-    s = unicodedata.normalize("NFKD", s.replace(chr(0x2013), "-").replace(chr(0x2014), "-"))   # en and em dashes
-    s = "".join(c for c in s if c.isascii() and (c.isalnum() or c in BOARD_PUNCT))
-    return re.sub(r"\s+", " ", s).strip()
 
 
 def person_name(entry: dict) -> str:
@@ -77,23 +61,24 @@ def fits(entry: dict, date_label: str) -> bool:
 
 class OnThisDayPlugin(Plugin):
     name = "onthisday"
+    title = "On this day"
+    about = "On this day (Wikipedia, no key): a moment from history and famous birthdays"
+    options = [
+        Opt("onthisday_skip", DEFAULT_SKIP, "Events mentioning any of these words are skipped: whole words, "
+            "or a stem ending in * (bomb* matches bombing). Blank = skip nothing.", blank=[], advanced=True),
+        Opt("onthisday_births", 5, "How many birthdays to list", low=1, high=5),
+    ]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self._i = 0
-        raw = self.settings.opt("onthisday_skip")
-        raw = DEFAULT_SKIP if raw is None else raw
-        words = [w.strip().lower() for w in str(raw).split(",") if w.strip()]
+        words = [w.lower() for w in self.get("onthisday_skip")]
         # whole words, so "war" doesn't skip Edward or an award; "bomb*" is a stem
         self.skip = [re.compile(r"\b" + re.escape(w[:-1]) if w.endswith("*") else r"\b" + re.escape(w) + r"\b")
                      for w in words]
-        self.how_many = max(1, min(5, int(self.settings.opt("onthisday_births", 5))))
-
-    def _today(self) -> dt.date:
-        return dt.datetime.now(self.settings.zone).date()
+        self.how_many = self.get("onthisday_births")
 
     async def _feed(self, day: dt.date) -> dict:
-        return await self.fetch_json(FEED.format(m=day.month, d=day.day), ttl=6 * 3600, headers=HEADERS)
+        return await self.fetch_json(FEED.format(m=day.month, d=day.day), ttl=6 * 3600)
 
     async def _views(self, title: str, day: dt.date) -> int:
         """Last full month's page views for one article (0 if unknown)."""
@@ -101,7 +86,7 @@ class OnThisDayPlugin(Plugin):
         url = VIEWS.format(title=quote(title, safe=""), start=end.replace(day=1).strftime("%Y%m%d"),
                            end=end.strftime("%Y%m%d"))
         try:
-            data = await self.fetch_json(url, ttl=24 * 3600, headers=HEADERS)
+            data = await self.fetch_json(url, ttl=24 * 3600)
             return sum(int(i.get("views", 0)) for i in data.get("items", []))
         except Exception:  # noqa: BLE001  one missing article shouldn't sink the list
             return 0
@@ -135,11 +120,10 @@ class OnThisDayPlugin(Plugin):
         return ranked
 
     async def build(self):
-        day = self._today()
-        label = f"{day:%b} {day.day}".upper()
+        day = self.today()
+        label = month_day(day)
         feed = await self._feed(day)
-        screen = ("history", "born")[self._i % 2]
-        self._i += 1
+        screen = ("history", "born")[self.next_turn() % 2]
         if screen == "born":
             people = await self.famous_births(feed, day)
             if people:

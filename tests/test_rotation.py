@@ -1,0 +1,137 @@
+"""The rotation: playlists, time blocks, turns that survive restarts, what comes next."""
+import asyncio
+import datetime as dt
+from zoneinfo import ZoneInfo
+
+from vbhub.config import Settings
+from vbhub.drivers import VirtualDriver
+from vbhub.monitor import Health
+from vbhub.plugins.base import Plugin
+from vbhub.quiet import QuietHours
+from vbhub.render import grid_to_text
+from vbhub.rotation import Rotator
+from vbhub.scheduler import Scheduler
+from vbhub.store import Store
+
+TZ = ZoneInfo("America/Chicago")
+
+
+def at(h, m=0, day=1):
+    return dt.datetime(2026, 12, day, h, m, tzinfo=TZ)   # Dec 1 2026 is a Tuesday
+
+
+# ------------------------------------------------------------- rotation ----
+class Fake(Plugin):
+    def __init__(self, name, out, fail=False):
+        self.name = name
+        super().__init__(Settings(), None, None)
+        self.out, self.fail, self.calls = out, fail, 0
+
+    async def build(self):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("api down")
+        return self.out
+
+
+def make_rotator(plugins, config=None, quiet=None):
+    s = Scheduler(VirtualDriver(echo=False), min_interval=100)
+    r = Rotator(Settings(tz="America/Chicago"), s, {p.name: p for p in plugins}, quiet, Store(":memory:"), Health(2))
+    if config:
+        r.config = config
+    return r, s
+
+
+def test_rotation_follows_playlist_and_skips_empty():
+    cfg = {"dwell_seconds": 60, "blocks": [], "default": ["a", "b", "c"]}
+    r, s = make_rotator([Fake("a", "AAA"), Fake("b", None), Fake("c", "CCC")], cfg)
+    shown = [asyncio.run(r.step()) for _ in range(4)]
+    assert shown == ["a", "c", "a", "c"]
+    assert grid_to_text(s.pending()[0].grid) == "CCC"   # same key: only the latest is queued
+
+
+def test_rotation_blocks_by_time_and_day():
+    cfg = {"blocks": [{"name": "weekend", "days": ["sat", "sun"], "from": "08:00", "to": "22:00", "plugins": ["w"]},
+                      {"name": "evening", "from": "17:00", "to": "22:00", "plugins": ["e"]},
+                      {"name": "night", "from": "22:00", "to": "06:00", "plugins": ["n"]}],
+           "default": ["d"]}
+    r, _ = make_rotator([Fake(n, n) for n in "wend"], cfg)
+    assert r.block(at(18))[0] == "evening"
+    assert r.block(at(18, day=5))[0] == "weekend"     # Saturday
+    assert r.block(at(23))[0] == "night" and r.block(at(3))[0] == "night"
+    assert r.block(at(12))[0] == "default"
+
+
+def test_disable_and_failure_tracking():
+    cfg = {"blocks": [], "default": ["a", "b"]}
+    bad = Fake("b", "x", fail=True)
+    r, _ = make_rotator([Fake("a", "AAA"), bad], cfg)
+    r.set_enabled("a", False)
+    for _ in range(2):
+        asyncio.run(r.step())
+    assert "b" in r.health.problems and bad.calls == 2
+    assert r.playlist()[1] == ["b"]
+
+
+def test_rotation_and_plugin_turns_survive_a_restart(tmp_path):
+    db = str(tmp_path / "hub.db")
+
+    class Turns(Plugin):
+        name = "turns"
+    p = Turns(Settings(), None, Store(db))
+    assert [p.next_turn() for _ in range(3)] == [0, 1, 2]
+    again = Turns(Settings(), None, Store(db))                  # the hub restarted
+    assert again.next_turn() == 3
+
+    class Sched:
+        current = None
+
+        def submit(self, m):
+            self.last = m
+
+    class Named(Plugin):
+        def __init__(self, name):
+            self.name, self._turn, self.store = name, None, None
+
+        async def build(self):
+            return self.name.upper()
+
+    plugins = {n: Named(n) for n in ("weather", "facts", "quote")}
+    store = Store(db)
+    r = Rotator(Settings(tz="America/Chicago"), Sched(), plugins, store=store)
+    r.config = {"blocks": [], "default": ["weather", "facts", "quote"]}
+    assert asyncio.run(r.step()) == "weather"
+    r2 = Rotator(Settings(tz="America/Chicago"), Sched(), plugins, store=Store(db))
+    r2.config = r.config
+    assert asyncio.run(r2.step()) == "facts"                    # picks up after weather, not back at the top
+
+
+def test_rotation_forecasts_what_comes_next():
+    class Named:
+        rotation = True
+
+        def __init__(self, name):
+            self.name = name
+
+        async def build(self):
+            return self.name.upper()
+
+    class Sched:
+        current = None
+
+        def submit(self, m):
+            pass
+
+    plugins = {n: Named(n) for n in ("weather", "facts", "quote")}
+    r = Rotator(Settings(tz="America/Chicago"), Sched(), plugins)
+    r.config = {"blocks": [], "default": ["weather", "facts", "quote"]}
+    now = dt.datetime(2026, 12, 3, 11, 0, tzinfo=TZ)
+    up = r.upcoming(4, now)
+    assert [u["name"] for u in up] == ["weather", "facts", "quote", "weather"]
+    assert up[1]["at"] - up[0]["at"] == r.dwell
+    asyncio.run(r.step())                                           # weather shown
+    assert [u["name"] for u in r.upcoming(2)] == ["facts", "quote"]
+    r.quiet, r.last_step_at = QuietHours((dt.time(11, 4), dt.time(7)), TZ), None
+    assert [u["name"] for u in r.upcoming(5, now)] == ["facts", "quote", "quiet"]     # 11:00, 11:02:30, then quiet
+    r.paused = True
+    assert r.upcoming(3, now) == []

@@ -6,13 +6,7 @@
   Object.assign(CHARS, {37:"!",38:"@",39:"#",40:"$",41:"(",42:")",44:"-",46:"+",47:"&",48:"=",49:";",50:":",
     52:"'",53:'"',54:"%",55:",",56:".",59:"/",60:"?",62:"°"});
   const COLORS = {63:"#D7372F",64:"#F28C28",65:"#F7C948",66:"#2E9E57",67:"#1F6FD1",68:"#7B4FC6",69:"#F2F2EE",70:"#141516"};
-  const NAMES = {weather:"Weather", calendar:"Today's calendar", countdown:"Countdowns", facts:"Fun facts",
-    nfl:"Eagles", mlb:"Yankees", stocks:"Markets", smoker:"Smoker", trip:"Trip", health:"Activity rings", morning:"Morning summary", occasions:"Birthdays & holidays", birthdays:"Birthdays this month", birthdays_next:"Birthdays next month", forecast:"5-day forecast", news:"BBC News", skywatch:"Coming up in the sky", metronorth:"Metro-North",
-    quote:"Quote of the day", onthisday:"On this day", nws:"Weather alerts", aurora:"Northern lights",
-    word:"Italian word of the day", trivia:"Trivia", sky:"Sun & moon", art:"Art",
-    teams:"Teams", playoffs:"Playoffs", air:"Air quality", lake:"Lake temperature", snowfall:"Snow season",
-    quakes:"Earthquakes", gas:"Gas prices", releases:"New music", tours:"Tour dates", movies:"Movies",
-    dadjoke:"Dad joke", planes:"Overhead now", homeassistant:"Home", goodnews:"Good news", science:"Science", flights:"Delta One deals"};
+  let NAMES = {};          // what each source is called: from the hub (each plugin's title)
 
   const $ = (id) => document.getElementById(id);
   let token = localStorage.getItem("vbhub-token") || "";
@@ -112,6 +106,7 @@
       return;
     }
     $("signin").style.display = "none";
+    NAMES = s.titles || NAMES;
     checkVersion(s.asset_version);
     heartBoard = !!s.heart_board;
     const white = s.board_color !== "black";                       // the board's own color, from the hub
@@ -135,7 +130,7 @@
       smallBtn("Remove", () => api(`/queue/${m.id}`, {method: "DELETE"})))));
     (s.rotation?.upcoming || []).forEach(u => {
       const what = u.name === "quiet" ? (s.quiet?.active ? "Quiet hours: the rotation picks up after" : "Quiet hours begin")
-        : u.follow_up ? `${NAMES[u.name] || u.name}: caption` : NAMES[u.name] || u.name;
+        : u.follow_up ? `${NAMES[u.name] || u.name}, continued` : NAMES[u.name] || u.name;
       q.appendChild(li(what, `About ${clock(u.at)}`));
     });
     if (!q.children.length) q.appendChild(li(s.rotation?.paused ? "The rotation is paused" : "Nothing coming up", ""));
@@ -165,9 +160,10 @@
     try {
       const [plugins, hist, health] = await Promise.all([api("/plugins"), api("/history?limit=10"), api("/health/detail")]);
       const pl = $("plugins"); pl.replaceChildren();
-      plugins.filter(p => p.rotation || p.events).forEach(p => {
+      plugins.forEach(p => { if (p.title) NAMES[p.name] = p.title; });
+      plugins.filter(p => p.rotation || p.events || p.off_because).forEach(p => {
         const el = document.createElement("li");
-        const bad = p.health && !p.health.ok;
+        const bad = (p.health && !p.health.ok) || !!p.off_because;
         const sw = document.createElement(p.rotation ? "label" : "span"); sw.className = "switch";
         sw.innerHTML = (p.rotation ? `<input type="checkbox">` : "") + `<span class="plugin-name"><span class="dot${bad ? " bad" : ""}"></span></span>`;
         sw.querySelector(".plugin-name").append(NAMES[p.name] || p.name);
@@ -182,7 +178,8 @@
           if (!res.shown) alert(res.reason);
         }));
         const meta = document.createElement("span"); meta.className = "meta" + (bad ? " problem" : "");
-        meta.textContent = bad ? `Not working: ${p.health.last_error}` : p.rotation ? "" : "Shows up when something happens, like a finished workout";
+        meta.textContent = p.off_because ? `Off until its settings are fixed: ${p.off_because}`
+          : bad ? `Not working: ${p.health.last_error}` : p.rotation ? "" : "Shows up when something happens, like a finished workout";
         if (meta.textContent) el.appendChild(meta);
         pl.appendChild(el);
       });

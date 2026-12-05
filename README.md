@@ -108,13 +108,16 @@ Everyday content rotates on a **time-of-day playlist**, one screen every `dwell_
 (default 150). A source with nothing to show (no cook going, no trip coming up) is skipped.
 Defaults:
 
-| Block | Sources |
+<!-- rotation table: made by python -m vbhub.docs -->
+| Block | Sources (in order; a source listed twice comes round twice) |
 |---|---|
-| Weekend mornings 7–10a | morning summary, occasions, weather, alerts, sun & moon, quote, Eagles, morning summary, calendar, Italian word, on this day, rings, trip, facts, art |
-| Weekends 10a–10p | Eagles, occasions, weather, alerts, Yankees, smoker, trivia, facts, on this day, rings, calendar, art, countdowns, quote, Italian word, trip, weather, trivia, northern lights |
-| Weekday mornings 6–9a | morning summary, occasions, quote, calendar, weather, alerts, morning summary, Italian word, trip, countdowns, Eagles, markets, sun & moon |
-| Days 9a–5p | weather, alerts, occasions, facts, trivia, on this day, markets, trip, art, quote, rings, Italian word, countdowns, Yankees, trivia, facts, on this day, Eagles, sun & moon |
-| Evenings 5–10p | Eagles, occasions, northern lights, Yankees, smoker, weather, alerts, trivia, rings, calendar, facts, art, on this day, countdowns, trip, trivia, sun & moon, rings, northern lights |
+| Weekend morning 07:00-10:00 (sat, sun) | Morning summary, Birthdays & holidays, Weather, Weather alerts, Sun & moon, Quote of the day, Eagles, Morning summary, Today's calendar, Italian word of the day, On this day, Activity rings, Trip, Fun facts, Art, Birthdays this month, 5-day forecast, BBC News, Dad joke, Good news, Air quality, Snow season, Home |
+| Weekend 10:00-22:00 (sat, sun) | Eagles, Birthdays & holidays, Weather, Weather alerts, Yankees, Smoker, Trivia, Fun facts, On this day, Activity rings, Today's calendar, Art, Countdowns, Quote of the day, Italian word of the day, Trip, Weather, Trivia, Northern lights, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Dad joke, New music, Tour dates, Movies, Overhead now, Lake temperature, Science, Good news, Teams, Home, Earthquakes |
+| Morning 06:00-09:00 | Morning summary, Birthdays & holidays, Quote of the day, Today's calendar, Weather, Weather alerts, Morning summary, Italian word of the day, Trip, Countdowns, Eagles, Markets, Sun & moon, Birthdays this month, 5-day forecast, BBC News, Air quality, Snow season, Gas prices, Good news, Dad joke, Home |
+| Day 09:00-17:00 | Weather, Weather alerts, Birthdays & holidays, BBC News, Fun facts, Trivia, On this day, Markets, Trip, Art, Quote of the day, Activity rings, Italian word of the day, Countdowns, Yankees, Trivia, Fun facts, On this day, Eagles, Sun & moon, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Air quality, Lake temperature, Snow season, Earthquakes, Gas prices, New music, Tour dates, Overhead now, Good news, Science, Playoffs |
+| Evening 17:00-22:00 | Eagles, Birthdays & holidays, Northern lights, Yankees, Smoker, Weather, Weather alerts, Trivia, Activity rings, Today's calendar, Fun facts, Art, On this day, Countdowns, Trip, Trivia, Sun & moon, Activity rings, Northern lights, Birthdays this month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Teams, Air quality, Earthquakes, New music, Movies, Dad joke, Overhead now, Home, Good news, Science |
+| Any other time | Weather, Birthdays & holidays, Fun facts, Quote of the day, On this day, Countdowns, Today's calendar, Italian word of the day, Art, Birthdays this month, Birthdays next month, 5-day forecast, BBC News, Coming up in the sky, Teams, Playoffs, Air quality, Lake temperature, Earthquakes, New music, Tour dates, Movies, Dad joke, Good news, Science |
+<!-- end of rotation table -->
 
 Weather alerts and northern lights only show when there's something to show; a trivia question is
 followed right away by its answer.
@@ -422,6 +425,8 @@ set to your GitHub commit email, it refuses commits from anyone else. Then it pu
 restarts, and checks `/health`. If the hub doesn't come back
 healthy within 20 seconds, it rolls back to the previous version automatically.
 
+The board's history (what went up, when) is kept for 90 days (`VBHUB_HISTORY_DAYS`).
+
 Backups run nightly at 3:30 (`vbhub-backup.timer`) and before every update. Each one holds
 everything needed to rebuild the Pi from a blank SD card: the hub's settings and data, the Pi's own
 settings (Cloudflare tunnel, SSH and deploy keys, Wi-Fi, Google Drive connection, installed packages),
@@ -488,17 +493,28 @@ through Cloudflare). Interactive docs at `/docs`.
 
 ## Adding a source
 ```python
-from .base import Plugin
+from ..options import Opt
+from .base import Plugin, Screens
 
 class MyPlugin(Plugin):
     name = "mine"
-    async def build(self):          # rotation content: str, list of rows, 6x22 grid, Message, or None
+    title = "My source"                       # what the control panel calls it
+    about = "One line for .env.example"
+    options = [Opt("mine_city", "Duluth", "Which city to show")]   # VBHUB_MINE_CITY, typed and checked
+
+    async def build(self):          # rotation content: str, list of rows, 6x22 grid, Message, Screens, or None
         data = await self.fetch_json("https://...", ttl=600)
-        return ["LINE ONE", "LINE TWO"]
+        return Screens(["PAGE ONE"], ["PAGE TWO"])     # pages that belong together play back to back
     async def watch(self):          # optional: return a Message when something can't wait
         ...
 ```
-Register it in `vbhub/plugins/__init__.py`, add it to `VBHUB_PLUGINS` and a rotation block.
+Register it in `vbhub/plugins/__init__.py`, add it to `VBHUB_PLUGINS` and a rotation block, then run
+`python -m vbhub.docs` to add its settings to `.env.example` (the tests fail until you do). Use
+`self.now()` for the time, `self.next_turn()` to take turns between screens, and the helpers in
+`vbhub/fmt.py` for dates and times, so every screen writes them the same way.
+
+**Settings with a typo** don't stop the hub: a source whose setting can't be read stays off and shows
+red in the control panel with the setting's name and what's wrong; the rest of the board carries on.
 
 ## Keeping secrets safe
 `.env` holds the calendar's secret address and your API keys; `family.json` holds family emails.
@@ -543,3 +559,7 @@ What's on you (15 minutes, once):
 
 ## Tests
 `pip install -e ".[dev]" && pytest`
+
+**Golden screens** (a safety net for refactoring): `VBHUB_GOLDEN=record pytest` writes down every
+screen the tests produce; after a change, `VBHUB_GOLDEN=check pytest` fails any test whose screens
+came out different, with a diff. See `tests/golden.py`.

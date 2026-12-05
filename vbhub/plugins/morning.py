@@ -10,21 +10,21 @@ trip, nfl, mlb) instead of calling those services itself. Any source that fails 
 
 Wake-up moment: once a day, when quiet hours end (or at VBHUB_MORNING_AT if quiet hours are
 off), the summary goes up with a wave and holds for VBHUB_MORNING_HOLD seconds (default 900).
-VBHUB_MORNING_DAYS=mon,tue,wed,thu,fri,sat,sun limits which days that happens.
+VBHUB_MORNING_DAYS limits which days that happens.
 """
 from __future__ import annotations
 
 import datetime as dt
 import logging
-import os
 
 from .. import effects
+from ..fmt import DAY_KEYS as DAYS, clock, month_day
+from ..options import Opt
 from ..render import cell_len, lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
 
 log = logging.getLogger("vbhub.morning")
-DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
 def fit(left: str, right: str, width: int = 22) -> str:
@@ -41,11 +41,10 @@ def when(days: int) -> str:
 
 def wake_time(settings) -> dt.time:
     """When quiet hours end (or VBHUB_MORNING_AT if quiet hours are off)."""
-    raw = os.environ.get("VBHUB_QUIET_HOURS")
-    window = "22:00-07:00" if raw is None else raw
-    if window and "-" in window:
+    window = settings.get("quiet_hours")
+    if window:
         return dt.time.fromisoformat(window.split("-", 1)[1].strip())
-    return dt.time.fromisoformat(str(settings.opt("morning_at", "06:30")))
+    return settings.get("morning_at")
 
 
 def greeting(hour: int) -> str:
@@ -54,15 +53,19 @@ def greeting(hour: int) -> str:
 
 class MorningPlugin(Plugin):
     name = "morning"
+    title = "Morning summary"
+    about = "Morning summary: the wake-up moment at the end of quiet hours (or MORNING_AT if they're off)"
+    options = [
+        Opt("morning_at", dt.time(6, 30), "When the wake-up moment happens if quiet hours are off"),
+        Opt("morning_hold", 900.0, "How long the wake-up moment stays up (seconds)", low=0),
+        Opt("morning_days", list(DAYS), "Days with a wake-up moment"),
+    ]
+    uses = ("weather", "calendar", "countdown", "trip", "nfl", "mlb", "occasions", "sky")
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.peers: dict = {}          # set by the app: the other enabled plugins
-        self.hold = float(self.settings.opt("morning_hold", 900))
-        self.days = [d.strip().lower()[:3] for d in str(self.settings.opt("morning_days", ",".join(DAYS))).split(",")]
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
+        self.hold = self.get("morning_hold")
+        self.days = [d.lower()[:3] for d in self.get("morning_days")]
 
     async def _try(self, label: str, coro):
         try:
@@ -72,10 +75,10 @@ class MorningPlugin(Plugin):
             return None
 
     async def build(self):
-        now = self._now()
+        now = self.now()
         today = now.date()
         p = self.peers
-        lines: list = [fit(f"{{yellow}} {greeting(now.hour)}", f"{now:%b} {now.day}".upper())]
+        lines: list = [fit(f"{{yellow}} {greeting(now.hour)}", month_day(now))]
 
         if "weather" in p:
             w = await self._try("weather", p["weather"].summary())
@@ -124,7 +127,7 @@ class MorningPlugin(Plugin):
         room = 6 - len(lines)
         reserve = min(len(extras), 2)
         n_events = min(len(events), 2, max(1 if events else 0, room - reserve))
-        event_lines = [("{green} " + e.name) if e.all_day else f"{_t(e.start)} {e.name}"
+        event_lines = [("{green} " + e.name) if e.all_day else f"{clock(e.start)} {e.name}"
                        for e in sorted(events, key=lambda e: (not e.all_day, e.start))[:n_events]]
         if not events and calendar_ok:
             event_lines = ["CALENDAR IS CLEAR"] if room - reserve >= 1 else []
@@ -140,7 +143,7 @@ class MorningPlugin(Plugin):
         return wake_time(self.settings)
 
     async def watch(self):
-        now = self._now()
+        now = self.now()
         if DAYS[now.weekday()] not in self.days:
             return None
         wake = now.replace(hour=self._wake_time().hour, minute=self._wake_time().minute, second=0, microsecond=0)
@@ -153,8 +156,3 @@ class MorningPlugin(Plugin):
 
     def next_sleep(self) -> float:
         return 60
-
-
-def _t(t: dt.datetime) -> str:
-    h = t.hour % 12 or 12
-    return f"{h}{'' if t.minute == 0 else f':{t.minute:02d}'}{'A' if t.hour < 12 else 'P'}"

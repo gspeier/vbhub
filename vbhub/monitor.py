@@ -1,9 +1,7 @@
 """Self-monitoring: track the board and every plugin, and push an alert to your phone
 when something breaks (and again when it recovers).
 
-Notifications (either or both):
-  VBHUB_NOTIFY_NTFY=https://ntfy.sh/<a-long-random-topic>   (free ntfy app; pick an unguessable topic)
-  VBHUB_NOTIFY_WEBHOOK=<url>   POSTs {"title", "message"} (e.g. a Home Assistant webhook automation)
+Notifications go to VBHUB_NOTIFY_NTFY and/or VBHUB_NOTIFY_WEBHOOK (see .env.example).
 """
 from __future__ import annotations
 
@@ -12,7 +10,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import httpx
 
@@ -61,6 +59,12 @@ class Health:
                 c.alerted = True
                 self._emit(("failing", c))
 
+    def broken(self, name: str, error: str) -> None:
+        """Not a passing failure: something that won't work until it's fixed (a bad setting)."""
+        c = self._get(name)
+        c.failures = max(c.failures, self.fail_threshold - 1)
+        self.fail(name, error)
+
     def _emit(self, item) -> None:
         if self.changes is not None:
             self.changes.put_nowait(item)
@@ -77,8 +81,8 @@ class Health:
 
 class Notifier:
     def __init__(self, settings: Settings, http: httpx.AsyncClient):
-        self.ntfy = settings.opt("notify_ntfy")
-        self.webhook = settings.opt("notify_webhook")
+        self.ntfy = settings.get("notify_ntfy")
+        self.webhook = settings.get("notify_webhook")
         self.http = http
 
     @property

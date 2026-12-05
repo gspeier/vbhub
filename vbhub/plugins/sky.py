@@ -16,6 +16,7 @@ import logging
 import math
 
 from .. import charset
+from ..fmt import clock, month_day
 from ..render import lr, render_lines
 from .base import Plugin
 from .weather import URL as WEATHER_URL, home_place
@@ -97,8 +98,7 @@ def moon_name(full: dt.datetime, zone) -> str:
 
 
 def fmt(t: dt.datetime) -> str:
-    h = t.hour % 12 or 12
-    return f"{h}:{t.minute:02d}{'A' if t.hour < 12 else 'P'}"
+    return clock(t, minutes=True)
 
 
 def span(seconds: float) -> str:
@@ -140,9 +140,8 @@ def full_moon_grid(name: str, rise_hint: str = ""):
 
 class SkyPlugin(Plugin):
     name = "sky"
-
-    def _now(self) -> dt.datetime:
-        return dt.datetime.now(self.settings.zone)
+    title = "Sun & moon"
+    about = "Sunrise, sunset, daylight and the moon phase at home (Open-Meteo, no key)"
 
     async def sun(self, today: dt.date) -> dict:
         """{'rise', 'set', 'length' (s), 'delta' (s vs yesterday)} for home."""
@@ -151,7 +150,7 @@ class SkyPlugin(Plugin):
             raise ValueError("set VBHUB_WEATHER_LAT and VBHUB_WEATHER_LON")
         data = await self.fetch_json(WEATHER_URL, {"latitude": place["lat"], "longitude": place["lon"],
                                                    "daily": "sunrise,sunset,daylight_duration",
-                                                   "timezone": self.settings.opt("tz", "America/Chicago"),
+                                                   "timezone": self.settings.tz,
                                                    "past_days": 1, "forecast_days": 2}, ttl=6 * 3600)
         d = data["daily"]
         i = d["time"].index(today.isoformat())
@@ -162,7 +161,7 @@ class SkyPlugin(Plugin):
                 "delta": float(d["daylight_duration"][i]) - float(d["daylight_duration"][i - 1])}
 
     async def morning_lines(self, today: dt.date) -> list[str]:
-        now = self._now()
+        now = self.now()
         out = []
         if full_moon_tonight(now):
             out.append("{yellow} FULL MOON TONIGHT")
@@ -174,9 +173,9 @@ class SkyPlugin(Plugin):
         return out
 
     async def build(self):
-        now = self._now()
+        now = self.now()
         full = full_moon_tonight(now)
         if full:
             return full_moon_grid(moon_name(full, self.settings.zone))
         day = await self.sun(now.date())
-        return sky_grid(day, moon(now.astimezone(dt.timezone.utc)), f"{now:%b} {now.day}".upper())
+        return sky_grid(day, moon(now.astimezone(dt.timezone.utc)), month_day(now))

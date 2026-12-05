@@ -33,7 +33,7 @@ def plugin(monkeypatch, **env):
         return httpx.Response(200, text=RSS)
 
     class P(NewsPlugin):
-        def _now(self):
+        def now(self):
             return NOW
     p = P(Settings(tz="America/Chicago"), httpx.AsyncClient(transport=httpx.MockTransport(handler)), Store(":memory:"))
     return p, calls
@@ -95,7 +95,7 @@ def alerting(monkeypatch, world=RSS, top=TOP, now=SOON, **env):
         return httpx.Response(200, text=top if req.url.path == "/news/rss.xml" else world)
 
     class P(NewsPlugin):
-        def _now(self):
+        def now(self):
             return now
     return P(Settings(tz="America/Chicago"), httpx.AsyncClient(transport=httpx.MockTransport(handler)), Store(":memory:"))
 

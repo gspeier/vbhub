@@ -8,15 +8,10 @@
 
 The screen joins the rotation once the air is Moderate or worse (AQI 51+), so a clean-air day
 doesn't take a turn. When the AQI reaches the alert level it interrupts, once a day.
-
-  VBHUB_AIR_SHOW_FROM=51       0 shows it every time round
-  VBHUB_AIR_ALERT=151          Unhealthy; 101 for "unhealthy for sensitive groups"; 0 = off
-Uses the home location (VBHUB_WEATHER_LAT/LON/LABEL).
 """
 from __future__ import annotations
 
-import datetime as dt
-
+from ..options import Opt
 from ..render import lr, render_lines
 from ..scheduler import PRIORITIES, Message
 from .base import Plugin
@@ -52,6 +47,13 @@ def today_high(data: dict, today: str) -> float | None:
 
 class AirPlugin(Plugin):
     name = "air"
+    title = "Air quality"
+    about = "Air quality at home (Open-Meteo, no key)"
+    options = [
+        Opt("air_show_from", 51, "Joins the rotation from this AQI (51 = Moderate; 0 = every time round)", low=0),
+        Opt("air_alert", 151, "Interrupts once a day at this AQI (151 = Unhealthy; 101 = unhealthy for "
+            "sensitive groups; 0 = off)", low=0),
+    ]
     default_interval = 1800
 
     async def reading(self):
@@ -64,17 +66,17 @@ class AirPlugin(Plugin):
         cur = data.get("current") or {}
         if cur.get("us_aqi") is None:
             return None
-        today = str(cur.get("time") or "")[:10] or dt.datetime.now(self.settings.zone).date().isoformat()
+        today = str(cur.get("time") or "")[:10] or self.today().isoformat()
         return place["name"], float(cur["us_aqi"]), cur.get("pm2_5"), today_high(data, today), today
 
     async def build(self):
         r = await self.reading()
-        if not r or r[1] < float(self.settings.opt("air_show_from", 51)):
+        if not r or r[1] < self.get("air_show_from"):
             return None
         return air_grid(*r[:4])
 
     async def watch(self):
-        at = float(self.settings.opt("air_alert", 151))
+        at = self.get("air_alert")
         if at <= 0:
             return None
         r = await self.reading()

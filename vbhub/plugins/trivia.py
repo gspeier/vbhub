@@ -10,19 +10,16 @@ board are used. Easy and medium only, unless you change VBHUB_TRIVIA_DIFFICULTY.
     FILM JURASSIC PARK?             FILM JURASSIC PARK?
 
                                     STEVEN SPIELBERG
-
-Config:
-  VBHUB_TRIVIA_DIFFICULTY      comma-separated: easy, medium, hard (default easy,medium)
-  VBHUB_TRIVIA_CATEGORY        an opentdb category number, e.g. 22 (geography); blank = any
 """
 from __future__ import annotations
 
 import logging
 from urllib.parse import unquote
 
+from ..fmt import board_text
+from ..options import Opt
 from ..render import RenderError, lr, render_lines, render_text
-from .base import Plugin
-from .onthisday import board_text
+from .base import Plugin, Screens
 
 log = logging.getLogger("vbhub.trivia")
 API = "https://opentdb.com/api.php"
@@ -60,11 +57,17 @@ def usable(q: dict) -> bool:
 
 class TriviaPlugin(Plugin):
     name = "trivia"
+    title = "Trivia"
+    about = "Trivia (Open Trivia Database, no key): the question, then the answer on the next screen"
+    options = [
+        Opt("trivia_difficulty", ["easy", "medium"], "Any of easy, medium, hard, comma-separated"),
+        Opt("trivia_category", 0, "An opentdb.com category number, e.g. 22 (geography); blank = any",
+            example="", low=0),
+    ]
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.levels = [d.strip().lower() for d in str(self.settings.opt("trivia_difficulty", "easy,medium")).split(",") if d.strip()]
-        self._answer = None               # handed to the rotation right after the question
+        self.levels = [d.lower() for d in self.get("trivia_difficulty")]
 
     async def _token(self, renew: bool = False) -> str:
         tok = self.kv("token")
@@ -77,8 +80,8 @@ class TriviaPlugin(Plugin):
 
     async def _refill(self) -> list[dict]:
         params = {"amount": 50, "type": "multiple", "encode": "url3986", "token": await self._token()}
-        if self.settings.opt("trivia_category"):
-            params["category"] = str(self.settings.opt("trivia_category"))
+        if self.get("trivia_category"):
+            params["category"] = str(self.get("trivia_category"))
         data = await self.fetch_json(API, params)
         code = data.get("response_code")
         if code in (3, 4):          # token unknown or every question seen: start a fresh token
@@ -95,11 +98,6 @@ class TriviaPlugin(Plugin):
                 out.append(q)
         return out
 
-    def follow_up(self):
-        """The answer to the question just shown; the rotation puts it up next."""
-        out, self._answer = self._answer, None
-        return out
-
     async def build(self):
         queue = self.kv("queue", [])
         if not queue:
@@ -108,5 +106,4 @@ class TriviaPlugin(Plugin):
                 return None
         q, queue = queue[0], queue[1:]
         self.kv_set("queue", queue)
-        self._answer = answer_grid(q)
-        return question_grid(q)
+        return Screens(question_grid(q), answer_grid(q))            # the answer on the very next turn

@@ -23,11 +23,6 @@ Who: people with a "health" entry in family.json (their goals live there too). A
 Cloudflare service token files data under its own person, whatever name the Shortcut sends.
 
 Older Shortcuts that send just {"person", "minutes", "type"} still get the celebration as before.
-
-Config:
-  VBHUB_HEALTH_GOALS        default goals: move calories, exercise minutes, stand hours (500,30,12)
-  VBHUB_HEALTH_MIN_MINUTES  smallest workout worth celebrating, and a streak day (10)
-  VBHUB_HEALTH_CHEERS       comma-separated cheers for celebrations
 """
 from __future__ import annotations
 
@@ -35,11 +30,12 @@ import datetime as dt
 import random
 import re
 
+from ..options import Opt
 from ..render import lr, render_lines
 from .base import Plugin
 
 RAINBOW = ["red", "orange", "yellow", "green", "blue", "violet"]
-DEFAULT_CHEERS = "WAY TO GO,CRUSHED IT,NICE WORK,BEAST MODE,YOU ROCK,KEEP IT UP"
+DEFAULT_CHEERS = ["WAY TO GO", "CRUSHED IT", "NICE WORK", "BEAST MODE", "YOU ROCK", "KEEP IT UP"]
 RINGS = (("move", "red"), ("exercise", "green"), ("stand", "blue"))
 RING_FIELDS = ("move", "exercise", "stand", "workout_type", "workout_minutes", "workout_distance", "workout_end")
 BAR = 4                     # tiles per ring bar: each tile is a quarter of the goal
@@ -142,23 +138,28 @@ def rings_rows(people: list[dict]) -> list[str]:
 
 class HealthPlugin(Plugin):
     name = "health"
+    title = "Activity rings"
+    about = "Apple Health: activity rings and workout celebrations, sent from each iPhone (docs/health.md). " \
+            "Who's shown, their goals and their keys are in family.json."
+    options = [
+        Opt("health_goals", ["500", "30", "12"], "Default goals: move calories, exercise minutes, stand hours"),
+        Opt("health_min_minutes", 10.0, "Smallest workout worth celebrating, and a streak day", low=0),
+        Opt("health_cheers", DEFAULT_CHEERS, "Cheers for celebrations, comma-separated"),
+    ]
     rotation = True             # the rings screen; skipped when nobody has sent anything today
     default_event_hold = 3600
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.family = None      # set by the app: family.json, for who's shown and their goals
-        g = [_number(x) for x in str(self.settings.opt("health_goals", "500,30,12")).split(",")]
+        g = [_number(x) for x in self.get("health_goals")]
         g += [0.0] * 3
         self.default_goals = {k: (g[i] if g[i] > 0 else d) for i, (k, d) in
                               enumerate((("move", 500.0), ("exercise", 30.0), ("stand", 12.0)))}
-        self.min_minutes = float(self.settings.opt("health_min_minutes", 10))
-
-    def _today(self) -> dt.date:
-        return dt.datetime.now(self.settings.zone).date()
+        self.min_minutes = self.get("health_min_minutes")
 
     def _cheer(self) -> str:
-        cheers = [c.strip().upper() for c in str(self.settings.opt("health_cheers", DEFAULT_CHEERS)).split(",") if c.strip()]
+        cheers = [c.upper() for c in self.get("health_cheers")]
         # random only picks which cheer to show; nothing security-related
         return random.choice(cheers or ["NICE WORK"])  # nosec B311
 
@@ -182,7 +183,7 @@ class HealthPlugin(Plugin):
         person = str(payload.get("person") or "").strip()
         if not person:
             raise ValueError("payload needs a 'person'")
-        today = self._today()
+        today = self.today()
         day = dt.date.fromisoformat(str(payload["date"])[:10]) if payload.get("date") else today
         if any(k in payload for k in RING_FIELDS):
             return self._rings_event(person.upper(), payload, day)
@@ -260,7 +261,7 @@ class HealthPlugin(Plugin):
     def today_people(self) -> list[dict]:
         listed = self._listed()
         names = [p["name"] for p in listed] if listed else self.kv("rings:people", [])
-        today, out = self._today().isoformat(), []
+        today, out = self.today().isoformat(), []
         for name in names:
             st = self.kv(f"rings:{self._slug(name)}", {})
             if st.get("date") != today:

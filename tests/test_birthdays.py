@@ -1,8 +1,10 @@
+"""Birthdays this month and next, from the family calendar."""
 import asyncio
 import datetime as dt
 from zoneinfo import ZoneInfo
 
 from vbhub.config import Settings
+from vbhub.plugins.base import Screens
 from vbhub.plugins.birthdays import (
     BirthdaysPlugin,
     NextMonthBirthdaysPlugin,
@@ -36,7 +38,7 @@ ICS = ("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:test\n"
 
 def fake(cls, now):
     class F(cls):
-        def _now(self):
+        def now(self):
             return now
 
         async def _texts(self):
@@ -77,17 +79,18 @@ def test_age_from_birth_year():
 
 def test_pages_when_more_than_five():
     p = fake(BirthdaysPlugin, at(2027, 3, 1))
-    one, two = grid_to_text(b(p)), grid_to_text(b(p))
+    pages = b(p)                                                # both pages, shown back to back
+    assert isinstance(pages, Screens) and len(pages) == 2
+    one, two = grid_to_text(pages[0]), grid_to_text(pages[1])
     assert "MARCH BIRTHDAYS 1/2" in one and "MAYA PATEL" in one and "ANA SILVA" in one
     assert "MARCH BIRTHDAYS 2/2" in two and "ZOE HART" in two
-    assert "1/2" in grid_to_text(b(p))                          # back to the first page
 
 
 def test_empty_month_and_anniversaries_skipped():
     assert b(fake(BirthdaysPlugin, at(2027, 6, 5))) is None    # only an anniversary in June
 
 
-def test_helpers():
+def test_birthday_helpers():
     assert month_span(dt.date(2026, 12, 3), 1) == (dt.date(2027, 1, 1), dt.date(2027, 2, 1))
     assert month_span(dt.date(2026, 11, 30), 1) == (dt.date(2026, 12, 1), dt.date(2027, 1, 1))
     assert "{violet}" in header("DECEMBER", 1, 1)
@@ -95,70 +98,3 @@ def test_helpers():
     from vbhub.render import cell_len
     assert cell_len(row(28, "A VERY LONG NAME INDEED HERE", 55, True)) == 22
     assert cell_len(row(4, "OWEN PARKER", None, False)) == 22
-
-
-def test_rotation_and_plugin_turns_survive_a_restart(tmp_path):
-    from vbhub.rotation import Rotator
-    db = str(tmp_path / "hub.db")
-    p = fake(BirthdaysPlugin, at(2027, 3, 1))
-    p.store = Store(db)
-    assert "1/2" in grid_to_text(b(p))
-    again = fake(BirthdaysPlugin, at(2027, 3, 1))
-    again.store = Store(db)                                     # the hub restarted
-    assert "2/2" in grid_to_text(b(again))
-
-    class Sched:
-        current = None
-
-        def submit(self, m):
-            self.last = m
-
-    class Named(BirthdaysPlugin):
-        def __init__(self, name):
-            self.name, self._turn, self.store = name, None, None
-
-        async def build(self):
-            return self.name.upper()
-
-    plugins = {n: Named(n) for n in ("weather", "facts", "quote")}
-    store = Store(db)
-    r = Rotator(Settings(tz="America/Chicago"), Sched(), plugins, store=store)
-    r.config = {"blocks": [], "default": ["weather", "facts", "quote"]}
-    assert asyncio.run(r.step()) == "weather"
-    r2 = Rotator(Settings(tz="America/Chicago"), Sched(), plugins, store=Store(db))
-    r2.config = r.config
-    assert asyncio.run(r2.step()) == "facts"                    # picks up after weather, not back at the top
-
-
-def test_rotation_forecasts_what_comes_next():
-    from vbhub.rotation import Rotator
-
-    class Named:
-        rotation = True
-
-        def __init__(self, name):
-            self.name = name
-
-        async def build(self):
-            return self.name.upper()
-
-    class Sched:
-        current = None
-
-        def submit(self, m):
-            pass
-
-    plugins = {n: Named(n) for n in ("weather", "facts", "quote")}
-    r = Rotator(Settings(tz="America/Chicago"), Sched(), plugins)
-    r.config = {"blocks": [], "default": ["weather", "facts", "quote"]}
-    now = dt.datetime(2026, 12, 3, 11, 0, tzinfo=TZ)
-    up = r.upcoming(4, now)
-    assert [u["name"] for u in up] == ["weather", "facts", "quote", "weather"]
-    assert up[1]["at"] - up[0]["at"] == r.dwell
-    asyncio.run(r.step())                                           # weather shown
-    assert [u["name"] for u in r.upcoming(2)] == ["facts", "quote"]
-    from vbhub.quiet import QuietHours
-    r.quiet, r.last_step_at = QuietHours((dt.time(11, 4), dt.time(7)), TZ), None
-    assert [u["name"] for u in r.upcoming(5, now)] == ["facts", "quote", "quiet"]     # 11:00, 11:02:30, then quiet
-    r.paused = True
-    assert r.upcoming(3, now) == []

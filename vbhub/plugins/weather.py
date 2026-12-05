@@ -4,14 +4,13 @@ Places, in turn: home (VBHUB_WEATHER_LAT/LON/LABEL) every other screen, then eac
 VBHUB_WEATHER_PLACES (e.g. the cabin) and anywhere the family calendar says we're traveling:
 the current stop of a trip under way, or the first stop of one starting within
 VBHUB_WEATHER_TRIP_DAYS days (default 7).
-
-  VBHUB_WEATHER_PLACES=Duluth|46.7867|-92.1005          name|latitude|longitude, ';' between places
 """
 from __future__ import annotations
 
 import datetime as dt
 import logging
 
+from ..options import Opt
 from .base import Plugin
 
 log = logging.getLogger("vbhub.weather")
@@ -60,17 +59,16 @@ def format_weather(data: dict, label: str, units: str = "fahrenheit", color_bar:
 
 
 def home_place(settings) -> dict | None:
-    lat, lon = settings.opt("weather_lat"), settings.opt("weather_lon")
-    if not lat or not lon:
+    lat, lon = settings.get("weather_lat"), settings.get("weather_lon")
+    if lat is None or lon is None:
         return None
-    return {"name": str(settings.opt("weather_label", "HOME")).upper(), "lat": float(lat), "lon": float(lon),
-            "home": True}
+    return {"name": settings.get("weather_label").upper(), "lat": lat, "lon": lon, "home": True}
 
 
 def extra_places(settings) -> list[dict]:
     """VBHUB_WEATHER_PLACES: 'Duluth|46.7867|-92.1005; Duluth|46.78|-92.10'. Bad entries are skipped."""
     out = []
-    for item in str(settings.opt("weather_places", "") or "").split(";"):
+    for item in settings.get("weather_places").split(";"):
         parts = [p.strip() for p in item.split("|")]
         if len(parts) != 3 or not parts[0]:
             continue
@@ -108,7 +106,7 @@ async def all_places(settings, peers: dict, trips: bool = True) -> list[dict]:
     if trips and "trip" in peers:
         try:
             today = dt.datetime.now(settings.zone).date()
-            ahead = int(settings.opt("weather_trip_days", 7))
+            ahead = settings.get("weather_trip_days")
             for t in await trip_places(peers["trip"], today, ahead):
                 if not any(abs(t["lat"] - p["lat"]) < 0.2 and abs(t["lon"] - p["lon"]) < 0.2 for p in places):
                     places.append({**t, "trip": True})
@@ -119,17 +117,16 @@ async def all_places(settings, peers: dict, trips: bool = True) -> list[dict]:
 
 class WeatherPlugin(Plugin):
     name = "weather"
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self.peers: dict = {}          # set by the app: the trip plugin, for travel destinations
-        self._i = 0
+    title = "Weather"
+    about = "Weather now for home, VBHUB_WEATHER_PLACES and trip destinations (Open-Meteo, no key)"
+    options = [Opt("weather_color_bar", True, "A bottom row colored by the temperature")]
+    uses = ("trip",)                   # travel destinations from the family calendar
 
     async def _data(self, place: dict | None = None) -> tuple[dict, str]:
         place = place or home_place(self.settings)
         if not place:
             raise ValueError("set VBHUB_WEATHER_LAT and VBHUB_WEATHER_LON")
-        units = str(self.settings.opt("weather_units", "fahrenheit")).lower()
+        units = self.get("weather_units")
         params = {
             "latitude": place["lat"], "longitude": place["lon"],
             "current": "temperature_2m,weather_code,wind_speed_10m",
@@ -157,9 +154,8 @@ class WeatherPlugin(Plugin):
         if not places:
             raise ValueError("set VBHUB_WEATHER_LAT and VBHUB_WEATHER_LON")
         home, others = places[0], places[1:]
-        k = self._i
-        self._i += 1
+        k = self.next_turn()
         place = home if not others or k % 2 == 0 else others[(k // 2) % len(others)]
         data, units = await self._data(place)
         label = ("{blue} " if place.get("trip") else "") + place["name"]
-        return format_weather(data, label, units, self.settings.opt_bool("weather_color_bar", True))
+        return format_weather(data, label, units, self.get("weather_color_bar"))
