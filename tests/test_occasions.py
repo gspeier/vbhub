@@ -61,10 +61,10 @@ END:VCALENDAR
 class Fake(OccasionsPlugin):
     def __init__(self, now):
         super().__init__(Settings(tz="America/Chicago"), None, Store(":memory:"))
-        self.now = now
+        self.clock = now
 
-    def _now(self):
-        return self.now
+    def now(self):
+        return self.clock
 
     async def _texts(self):
         return [ICS]
@@ -91,10 +91,10 @@ def test_birthday_day_and_countdown():
     text = to_ascii(p.b())
     assert "HAPPY BIRTHDAY" in text and "ALEX!" in text and "ALEX TURNS 19!" in text
     assert "SURPRISE" not in text                                    # #private wins
-    p.now = at(2027, 3, 12)
+    p.clock = at(2027, 3, 12)
     cd = to_ascii(p.b())
     assert "DAYS UNTIL" in cd and "ALEX'S" in cd and "BIRTHDAY" in cd
-    p.now = at(2027, 3, 1)                                           # more than a week out
+    p.clock = at(2027, 3, 1)                                           # more than a week out
     assert p.b() is None
 
 
@@ -122,7 +122,7 @@ def test_morning_lines_fit():
 def test_celebration_effect_once_after_morning_summary():
     p = Fake(at(2027, 3, 15, 7, 5))
     assert p.w() is None                                             # morning summary's turn
-    p.now = at(2027, 3, 15, 7, 20)
+    p.clock = at(2027, 3, 15, 7, 20)
     m = p.w()
     assert isinstance(m, Message) and m.frames and "HAPPY BIRTHDAY" in grid_to_text(m.grid)
     assert p.w() is None                                             # once a day
@@ -133,7 +133,7 @@ def test_celebration_effect_once_after_morning_summary():
 def test_timed_alert_with_lead_time():
     p = Fake(at(2026, 12, 17, 13, 25))
     assert p.w() is None                                             # 35 min before: not yet
-    p.now = at(2026, 12, 17, 13, 30)
+    p.clock = at(2026, 12, 17, 13, 30)
     m = p.w()
     t = grid_to_text(m.grid)
     assert m.priority == 100 and "LEAVE FOR THE AIRPORT" in t and "IN 30 MIN" in t
@@ -151,7 +151,7 @@ def test_all_day_alert_at_wake_and_it_beats_quiet_hours():
     assert q.allows(m)                                               # urgent: shows during quiet hours
 
 
-def test_helpers():
+def test_occasion_helpers():
     assert [ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 25, 101, 111)] == \
         ["1ST", "2ND", "3RD", "4TH", "11TH", "12TH", "13TH", "21ST", "22ND", "25TH", "101ST", "111TH"]
     assert theme("Fourth of July BBQ")[:2] == ("red", "blue")
@@ -161,7 +161,7 @@ def test_helpers():
 def test_morning_summary_does_not_claim_clear_calendar_when_it_failed():
     import sys
     sys.path.insert(0, "tests")
-    from test_morning import FakeMorning, Peer, NOW, WEATHER
+    from test_morning import NOW, WEATHER, FakeMorning, Peer
     broken = FakeMorning(NOW, weather=WEATHER, calendar=Peer(day_events=RuntimeError("feed down")))
     assert "CALENDAR IS CLEAR" not in grid_to_text(asyncio.run(broken.build()))
     empty = FakeMorning(NOW, weather=WEATHER, calendar=Peer(day_events=[]))
@@ -235,10 +235,10 @@ def google_fake(monkeypatch, now, exclude="", fail=False):
 def test_google_holidays_show_without_tags(monkeypatch):
     p, calls = google_fake(monkeypatch, at(2026, 12, 24))
     assert "MERRY CHRISTMAS EVE!" in grid_to_text(p.b())
-    p.now = at(2026, 12, 28)
+    p.clock = at(2026, 12, 28)
     cd = to_ascii(p.b())
     assert "DAYS UNTIL" in cd and "NEW" in cd and "YEAR'S DAY" in cd   # wraps onto two rows
-    p.now = at(2027, 1, 1)
+    p.clock = at(2027, 1, 1)
     assert "HAPPY NEW YEAR!" in grid_to_text(p.b())
     assert len(calls) == 1                                         # fetched once a day, not per screen
 
