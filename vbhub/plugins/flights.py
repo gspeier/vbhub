@@ -1,12 +1,12 @@
-"""Delta One fares 2 to 8 weeks out, from Google Flights via SerpApi: Europe and Hawaii from
-Minneapolis by default, only itineraries whose long flights are real Delta One (lie-flat).
+"""Delta One fares 2 to 8 weeks out, from Google Flights via SerpApi: Asia, Europe and the islands
+from Minneapolis by default, only itineraries whose long flights are real Delta One (lie-flat).
 
-  {red} DELTA ONE 1/2  7 NTS        {red} BEST DELTA ONE DEAL
-  MAUI      DEC 19 $2890                MSP-OGG
-  AMSTERDAM DEC 18 $3450              DEC 19 - DEC 26
-  PARIS     DEC 21 $3880             $2,890 ROUND TRIP
-  DUBLIN    DEC 19 $4120               TYPICAL PRICE
-  LONDON    DEC 22 $4210
+  {red} DELTA ONE: EUROPE           {red} BEST DELTA ONE DEAL
+  AMSTERDAM DEC 18 $3450                MSP-OGG
+  PARIS     DEC 21 $3880              DEC 19 - DEC 26
+  DUBLIN    DEC 19 $4120             $2,890 ROUND TRIP
+  LONDON    DEC 22 $4210               TYPICAL PRICE
+  LISBON    DEC 20 $4390
 
 How it works, per city: a calendar search finds the cheapest Delta business-class round trip
 leaving 14 to 56 days out; then a flight search for those dates checks the actual flights and
@@ -15,11 +15,12 @@ Delta with a lie-flat seat (or on a Delta widebody, where the front cabin is Del
 "business" also includes Delta's domestic First recliners, which most Hawaii flights have; those
 are left out. Cities with no Delta One itinerary in that window don't appear.
 
-On the board: page 1 of the list, then the other pages and the best deal right after it, one
-screen per rotation turn, so the whole set plays together.
+On the board: a page for each region (Asia, Europe, the islands), each its five cheapest cities,
+then the best deal of all, back to back. A region with nothing that qualifies is left out. Delta
+doesn't fly to Fiji or Tahiti, so the islands are Hawaii.
 
 Two searches per city per check. The hub works out how often it can check without going over
-your SerpApi plan (250 searches a month free): nine cities is every three days.
+your SerpApi plan (250 searches a month free): thirteen cities is every four days.
 """
 from __future__ import annotations
 
@@ -35,8 +36,12 @@ from ..scheduler import PRIORITIES, Message
 from .base import Plugin, Screens
 
 API = "https://serpapi.com/search.json"
-DESTINATIONS = ("LHR:LONDON,CDG:PARIS,AMS:AMSTERDAM,DUB:DUBLIN,LIS:LISBON,BCN:BARCELONA,OGG:MAUI,HNL:HONOLULU,"
-                "KOA:KONA")
+# (region, setting, default cities): one board page each, in this order
+REGIONS = [
+    ("ASIA", "flights_asia", "HND:TOKYO,ICN:SEOUL,PVG:SHANGHAI,MNL:MANILA"),
+    ("EUROPE", "flights_europe", "LHR:LONDON,CDG:PARIS,AMS:AMSTERDAM,DUB:DUBLIN,LIS:LISBON,BCN:BARCELONA"),
+    ("ISLANDS", "flights_islands", "OGG:MAUI,HNL:HONOLULU,KOA:KONA"),
+]
 WIDEBODIES = re.compile(r"A330|A339|A350|A359|767|777|787", re.I)
 LIE_FLAT = re.compile(r"lie.?flat", re.I)
 LONG_LEG = 180                       # minutes; shorter hops may be in domestic First
@@ -100,9 +105,8 @@ def itinerary(data: dict, rule: str = "long") -> dict | None:
     return {"route": route, "stops": len(legs) - 1, "price": o["price"], "level": level}
 
 
-def list_grid(label: str, nights: int, rows: list[dict], page: int = 1, pages: int = 1):
-    head = label + (f" {page}/{pages}" if pages > 1 else "")
-    lines = [lr("{red} " + head, f"{nights} NIGHTS" if pages == 1 else f"{nights} NTS")]
+def list_grid(label: str, region: str, rows: list[dict]):
+    lines = [f"{{red}} {label}: {region}"]
     for r in rows[:PER_PAGE]:
         price, when = f"${round(r['price'])}", day_label(r["outbound"])
         room = 22 - len(price) - len(when) - 2               # name, space, date, space, price
@@ -128,7 +132,8 @@ class FlightsPlugin(Plugin):
         Opt("serpapi_key", None, "", kind="secret"),
         Opt("serpapi_monthly", 250, "Your plan's searches per month; checks are spaced to stay under it", low=30),
         Opt("flights_from", "MSP", "Airport code"),
-        Opt("flights_to", DESTINATIONS, "CODE:NAME, comma-separated"),
+        *[Opt(setting, cities, f"{region.title()} page: CODE:NAME, comma-separated (blank = no "
+              f"{region.lower()} page)", blank="") for region, setting, cities in REGIONS],
         Opt("flights_delta_one", "long", "long: every flight over 3 hours must be Delta One; all: every flight "
             "(mostly nonstops)", choices=("long", "all")),
         Opt("flights_nights", 7, "Nights per trip", low=1, high=30),
@@ -142,7 +147,8 @@ class FlightsPlugin(Plugin):
         super().__init__(*a, **kw)
         self.key = self.get("serpapi_key")
         self.origin = self.get("flights_from").upper()
-        self.places = parse_places(self.get("flights_to"))
+        self.regions = {region: parse_places(self.get(setting)) for region, setting, _ in REGIONS}
+        self.places = [(code, name, region) for region, cities in self.regions.items() for code, name in cities]
         self.rule = self.get("flights_delta_one")
         self.label = "DELTA ONE"
         self.nights = self.get("flights_nights")
@@ -156,7 +162,7 @@ class FlightsPlugin(Plugin):
         return {"api_key": self.key, "departure_id": self.origin, "travel_class": 3,
                 "include_airlines": "DL", "currency": "USD", "hl": "en", "gl": "us"}
 
-    async def city(self, code: str, name: str, first: dt.date, last: dt.date) -> dict | None:
+    async def city(self, code: str, name: str, region: str, first: dt.date, last: dt.date) -> dict | None:
         """Cheapest dates from the calendar, then the cheapest Delta One itinerary on those dates."""
         data = await self.fetch_json(API, {**self._base(), "engine": "google_flights_calendar",
                                            "arrival_id": code, "type": 1, "round_trip_days": self.nights,
@@ -171,27 +177,33 @@ class FlightsPlugin(Plugin):
         it = itinerary(data, self.rule)
         if not it:
             return None
-        return {"code": code, "name": name, "origin": self.origin, **best, "price": it["price"], "detail": it}
+        return {"code": code, "name": name, "region": region, "origin": self.origin, **best, "price": it["price"],
+                "detail": it}
 
     async def refresh(self) -> list[dict]:
         today = self.today()
         first, last = today + dt.timedelta(days=self.days[0]), today + dt.timedelta(days=self.days[1])
         rows = []
-        for code, name in self.places:
+        for code, name, region in self.places:
             try:
-                r = await self.city(code, name, first, last)
+                r = await self.city(code, name, region, first, last)
             except Exception as e:  # noqa: BLE001
                 log.warning("flights: %s failed: %s", code, e)
                 continue
             if r:
                 rows.append(r)
         rows.sort(key=lambda r: r["price"])
-        self.kv_set("checked", {"day": today.isoformat(), "rows": rows})
+        self.kv_set("checked", {"day": today.isoformat(), "rows": rows, "cities": self._cities()})
         return rows
 
+    def _cities(self) -> list[str]:
+        return sorted(code for code, _, _ in self.places)
+
     def due(self) -> bool:
-        last = (self.kv("checked") or {}).get("day")
-        if last and (self.today() - dt.date.fromisoformat(last)).days < self.every:
+        checked = self.kv("checked") or {}
+        last = checked.get("day")
+        same = checked.get("cities") == self._cities()               # a new city list checks right away
+        if last and same and (self.today() - dt.date.fromisoformat(last)).days < self.every:
             return False
         return self.now().hour >= 6                                   # check in the morning, not overnight
 
@@ -218,6 +230,7 @@ class FlightsPlugin(Plugin):
         rows = (self.kv("checked") or {}).get("rows") or []
         if not rows:
             return None                                   # the first check runs from watch()
-        pages = [rows[i:i + PER_PAGE] for i in range(0, len(rows), PER_PAGE)]
-        return Screens(*[list_grid(self.label, self.nights, p, n + 1, len(pages)) for n, p in enumerate(pages)],
-                       detail_grid(self.label, rows[0]))              # every page, then the best deal
+        where = {code: region for code, _, region in self.places}
+        pages = [list_grid(self.label, region, mine) for region in self.regions
+                 if (mine := [r for r in rows if (r.get("region") or where.get(r["code"])) == region])]
+        return Screens(*pages, detail_grid(self.label, rows[0]))     # each region's page, then the best deal
