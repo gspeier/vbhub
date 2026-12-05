@@ -88,7 +88,7 @@ def test_plugin_downloads_once_and_keeps_last_copy(tmp_path):
     s.db_path = str(tmp_path / "vbhub.db")
 
     class P(MetroNorthPlugin):
-        def _now(self):
+        def now(self):
             return ny(2026, 12, 3, 12, 26)
 
     p = P(s, httpx.AsyncClient(transport=httpx.MockTransport(handler)))

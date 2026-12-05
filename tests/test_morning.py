@@ -31,10 +31,10 @@ def ev(name, h=None, m=0, day=dt.date(2026, 12, 1)):
 class FakeMorning(MorningPlugin):
     def __init__(self, now, **peers):
         super().__init__(Settings(tz="America/Chicago"), None, Store(":memory:"))
-        self.now, self.peers = now, peers
+        self.clock, self.peers = now, peers
 
-    def _now(self):
-        return self.now
+    def now(self):
+        return self.clock
 
     def run(self):
         return to_ascii(asyncio.run(self.build()))
@@ -50,7 +50,6 @@ def test_full_morning_screen():
                     trip=Peer(morning_lines=[("countdown", 17, "EUROPE TRIP")]),
                     countdown=Peer(upcoming=[(40, "Alex birthday")]),
                     nfl=Peer(headline=("result", None, "EAGLES WON 24-17")))
-    print(m.run())
     lines = m.run().splitlines()[1:-1]
     assert lines[0].startswith("|█ GOOD MORNING") and lines[0].endswith("DEC 1|")
     assert lines[1].startswith("|18° LT SNOW") and lines[1].endswith("24/9|")
@@ -100,14 +99,23 @@ def test_wake_moment_once_at_end_of_quiet_hours():
     try:
         m = FakeMorning(dt.datetime(2026, 12, 1, 6, 59, tzinfo=TZ), weather=WEATHER)
         assert asyncio.run(m.watch()) is None
-        m.now = dt.datetime(2026, 12, 1, 7, 0, 30, tzinfo=TZ)
+        m.clock = dt.datetime(2026, 12, 1, 7, 0, 30, tzinfo=TZ)
         msg = asyncio.run(m.watch())
         assert msg.hold_seconds == 900 and msg.bypass_quiet and msg.transition["strategy"] == "column"
         assert asyncio.run(m.watch()) is None                      # once a day
-        m.now = dt.datetime(2026, 12, 2, 10, tzinfo=TZ)            # missed the window: no late surprise
+        m.clock = dt.datetime(2026, 12, 2, 10, tzinfo=TZ)            # missed the window: no late surprise
         assert asyncio.run(m.watch()) is None
         m.days = ["sat", "sun"]
-        m.now = dt.datetime(2026, 12, 3, 7, 1, tzinfo=TZ)          # Thursday, weekends only
+        m.clock = dt.datetime(2026, 12, 3, 7, 1, tzinfo=TZ)          # Thursday, weekends only
         assert asyncio.run(m.watch()) is None
     finally:
         os.environ.pop("VBHUB_QUIET_HOURS", None)
+
+
+def test_morning_summary_adds_sun_when_theres_room():
+    class Sky:
+        async def morning_lines(self, today):
+            return ["SUN 7:38A        4:32P"]
+    m = MorningPlugin(Settings(), None)
+    m.peers = {"sky": Sky()}
+    assert "SUN 7:38A" in grid_to_text(asyncio.run(m.build()))
