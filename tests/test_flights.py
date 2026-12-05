@@ -2,8 +2,16 @@ import asyncio
 import datetime as dt
 
 from vbhub.config import Settings
-from vbhub.plugins.flights import (FlightsPlugin, cheapest, delta_one, detail_grid, itinerary, list_grid,
-                                   parse_places, qualifies)
+from vbhub.plugins.flights import (
+    FlightsPlugin,
+    cheapest,
+    delta_one,
+    detail_grid,
+    itinerary,
+    list_grid,
+    parse_places,
+    qualifies,
+)
 from vbhub.render import grid_to_text, to_ascii
 from vbhub.scheduler import Message
 from vbhub.store import Store
@@ -41,10 +49,10 @@ class FakeFlights(FlightsPlugin):
         monkeypatch.setenv("VBHUB_FLIGHTS_TO", places)
         super().__init__(Settings(plugins=["flights"]), None, Store(":memory:"))
         self.calls = []
-        self.today = TODAY
+        self.day = TODAY
 
-    def _today(self):
-        return self.today
+    def today(self):
+        return self.day
 
     async def fetch_json(self, url, params=None, ttl=0, headers=None):
         self.calls.append(params)
@@ -73,7 +81,7 @@ def test_delta_one_check():
     assert not qualifies([leg("MSP", "ORD", 90, **FIRST)], "long")                    # nothing long enough
 
 
-def test_helpers():
+def test_flight_helpers():
     assert parse_places("LHR:London, cdg") == [("LHR", "LONDON"), ("CDG", "CDG")]
     best = cheapest(cal([("2026-12-17", 4000), ("2026-12-18", 3450), ("2027-01-02", 100)])["prices"],
                     dt.date(2026, 12, 17), dt.date(2026, 12, 31))
@@ -93,11 +101,11 @@ def test_check_keeps_only_delta_one(monkeypatch):
     assert first["date_range_start"] == "2026-12-17" and first["date_range_end"] == "2027-01-28"
     rows = p.kv("checked")["rows"]
     assert [(r["name"], r["price"]) for r in rows] == [("MAUI", 2890), ("AMSTERDAM", 3300)]   # Honolulu: First only
-    listing = to_ascii(asyncio.run(p.build()))
+    shown = asyncio.run(p.build())
+    assert len(shown) == 2                                         # one page, then the best deal
+    listing, detail = to_ascii(shown[0]), grid_to_text(shown[1])
     assert "DELTA ONE" in listing and listing.index("MAUI") < listing.index("AMSTERDAM")
     assert "DEC 19" in listing and "$2890" in listing and "HONOLULU" not in listing
-    detail = grid_to_text(p.follow_up())                           # the best deal right after the list
-    assert p.follow_up() is None
     assert "BEST DELTA ONE DEAL" in detail and "MSP-OGG" in detail
     assert "NONSTOP" not in detail and "MAUI" not in detail                 # the route says it all
     assert "DEC 19 - DEC 26" in detail and "$2,890 ROUND TRIP" in detail
@@ -111,10 +119,10 @@ def test_checks_spread_out_to_fit_the_plan(monkeypatch):
     at_nine(monkeypatch)
     asyncio.run(p.watch())
     n = len(p.calls)
-    p.today = TODAY + dt.timedelta(days=p.every - 1)
+    p.day = TODAY + dt.timedelta(days=p.every - 1)
     asyncio.run(p.watch())
     assert len(p.calls) == n                                       # not due yet
-    p.today = TODAY + dt.timedelta(days=p.every)
+    p.day = TODAY + dt.timedelta(days=p.every)
     asyncio.run(p.watch())
     assert len(p.calls) > n
 

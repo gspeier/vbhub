@@ -4,7 +4,7 @@ import asyncio
 import httpx
 
 from vbhub.config import Settings
-from vbhub.plugins.smoker import SmokerPlugin, describe, parse_fireboard
+from vbhub.plugins.smoker import SmokerPlugin, describe, parse_fireboard, parse_label
 from vbhub.render import grid_to_text, to_ascii
 from vbhub.scheduler import Message
 from vbhub.store import Store
@@ -120,3 +120,12 @@ def test_real_account_shape():
     assert set(parse_fireboard(REAL_ACCOUNT, ignore=[])) == {"FIREBOARD", "SPARK", "YODER 640S"}
     listing = "\n".join(describe(REAL_ACCOUNT))
     assert "(null)" not in listing and "Spark: ignored" in listing and "INSTANT PROB" not in listing
+
+
+def test_label_conventions():
+    assert parse_label("Brisket 203", 2) == ("BRISKET", 203.0, False)
+    assert parse_label("Pork butt: 195°F", 3) == ("PORK BUTT", 195.0, False)
+    assert parse_label("Pit", 1) == ("PIT", None, True)
+    assert parse_label("Ambient 250", 1) == ("AMBIENT", None, True)          # a pit's number isn't a target
+    assert parse_label("Channel 4", 4) == ("PROBE 4", None, False)
+    assert parse_label(None, 5) == ("PROBE 5", None, False)
