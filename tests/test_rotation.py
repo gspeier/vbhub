@@ -135,3 +135,34 @@ def test_rotation_forecasts_what_comes_next():
     assert [u["name"] for u in r.upcoming(5, now)] == ["facts", "quote", "quiet"]     # 11:00, 11:02:30, then quiet
     r.paused = True
     assert r.upcoming(3, now) == []
+
+
+# ------------------------------------------------------ following the sun ----
+def test_sun_times_are_close_to_the_almanac():
+    from vbhub.sun import sun_times
+    rise, set_ = sun_times(dt.date(2026, 6, 21), 44.9778, -93.2650)      # Minneapolis, longest day
+    assert rise.astimezone(TZ).strftime("%H:%M") in ("05:25", "05:26", "05:27")
+    assert set_.astimezone(TZ).strftime("%H:%M") in ("21:02", "21:03", "21:04")
+    assert sun_times(dt.date(2026, 12, 21), 69.65, 18.96) is None        # polar night in Tromso
+
+
+def test_blocks_can_follow_sunset(monkeypatch):
+    monkeypatch.setenv("VBHUB_WEATHER_LAT", "44.9778")
+    monkeypatch.setenv("VBHUB_WEATHER_LON", "-93.2650")
+    cfg = {"blocks": [{"name": "dusk", "from": "sunset-30", "to": "22:00", "plugins": ["e"]},
+                      {"name": "dawn", "from": "sunrise", "to": "sunrise+60", "plugins": ["w"]}],
+           "default": ["d"]}
+    r, _ = make_rotator([Fake(n, n) for n in "dew"], cfg)
+    # Dec 1 in Minneapolis: sunrise 7:31, sunset 4:33, so dusk starts at 4:03
+    assert r.block(at(16, 10))[0] == "dusk" and r.block(at(15, 55))[0] == "default"
+    assert r.block(at(7, 40))[0] == "dawn" and r.block(at(8, 40))[0] == "default"
+
+
+def test_a_bad_block_is_skipped_not_fatal(monkeypatch):
+    monkeypatch.delenv("VBHUB_WEATHER_LAT", raising=False)
+    cfg = {"blocks": [{"name": "dusk", "from": "sunset", "to": "22:00", "plugins": ["e"]},
+                      {"name": "typo", "from": "7am", "to": "9am", "plugins": ["e"]},
+                      {"name": "evening", "from": "17:00", "to": "22:00", "plugins": ["e"]}],
+           "default": ["d"]}
+    r, _ = make_rotator([Fake(n, n) for n in "de"], cfg)
+    assert r.block(at(18))[0] == "evening" and r.block(at(12))[0] == "default"

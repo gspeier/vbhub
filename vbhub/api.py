@@ -149,6 +149,7 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
     scheduler = Scheduler(driver, store, min_interval=settings.min_interval)
     quiet = QuietHours.from_settings(settings)
     scheduler.quiet = quiet
+    scheduler.restore()            # messages that were waiting when the hub last stopped
     health = Health(fail_threshold=settings.get("alert_after_failures"))
     notifier = Notifier(settings, http)
     remote = settings.get("backup_remote")
