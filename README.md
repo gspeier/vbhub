@@ -123,15 +123,22 @@ Weather alerts and northern lights only show when there's something to show; a t
 followed right away by its answer.
 
 Customize with `rotation.json` (same shape as `DEFAULT` in `vbhub/rotation.py`): blocks with
-`from`/`to`, optional `days`, and a `plugins` list (repeat a name to show it more often).
+`from`/`to`, optional `days`, and a `plugins` list (repeat a name to show it more often). `from` and
+`to` can follow the sun at home instead of the clock: `"sunrise"`, `"sunset"`, or either with minutes
+added or taken away, like `{"from": "sunset-30", "to": "22:00"}` for a block that starts half an hour
+before dark all year. Sunrise and sunset are worked out on the Pi, so this needs no internet. A block
+with a typo is skipped (and logged) rather than stopping the rotation.
 
 ## Quiet hours
 `VBHUB_QUIET_HOURS=22:00-07:00` (blank turns it off). When quiet starts, the board **settles**
 on tomorrow's calendar (`VBHUB_QUIET_SETTLE`: `calendar`, `blank`, `none`, or `text:GOOD NIGHT`)
 and stays still. During quiet hours only these get through: urgent messages, sources in
 `VBHUB_QUIET_ALLOW` (default `cli,web,plugin:nfl`, so your own messages and late Eagles games),
-and the settle screen. Everything else waits for morning or expires. The panel and
-`vb quiet on|off|auto` can go quiet early or stay awake for one night.
+and the settle screen. Everything else waits for morning or expires. Messages from people and
+other systems (family posts, Home Assistant, scripts) wait as the newest one from each sender, so the
+morning shows "GARAGE CLOSED", not a backlog of every change overnight, and they're saved, so a
+power cut or an update at 2 a.m. doesn't lose them. Anything that waited more than a day is dropped.
+The panel and `vb quiet on|off|auto` can go quiet early or stay awake for one night.
 
 ## Content sources
 Turn sources on in `VBHUB_PLUGINS`. Each has its settings in `.env.example`.
