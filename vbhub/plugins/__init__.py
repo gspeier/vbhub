@@ -28,6 +28,7 @@ from .playoffs import PlayoffsPlugin
 from .quakes import QuakesPlugin
 from .quote import QuotePlugin
 from .releases import ReleasesPlugin
+from .ruuvi import RuuviPlugin
 from .sky import SkyPlugin
 from .skywatch import SkywatchPlugin
 from .smoker import SmokerPlugin
@@ -48,7 +49,7 @@ REGISTRY: dict[str, type[Plugin]] = {
                         NewsPlugin, SkywatchPlugin, MetroNorthPlugin, TeamsPlugin, PlayoffsPlugin, AirPlugin,
                         LakePlugin, SnowfallPlugin, QuakesPlugin, GasPlugin, ReleasesPlugin, ToursPlugin,
                         MoviesPlugin, DadJokePlugin, PlanesPlugin, HomeAssistantPlugin, GoodNewsPlugin,
-                        SciencePlugin, FlightsPlugin)
+                        SciencePlugin, FlightsPlugin, RuuviPlugin)
 }
 
 __all__ = ["Plugin", "REGISTRY", "run_watch", "to_grid", "to_message"]

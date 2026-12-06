@@ -3,10 +3,10 @@
 Lines, most important first (lower ones are dropped when the board is full):
   greeting + date · weather now and high/low · today's first events · a game today or
   last night's result · the nearest countdown (trip, Eagles game, #countdown event) ·
-  full moon tonight · sunrise and sunset
+  your Ruuvi sensors · full moon tonight · sunrise and sunset
 
 It borrows data from the other sources that are turned on (weather, calendar, countdown,
-trip, nfl, mlb) instead of calling those services itself. Any source that fails is skipped.
+trip, nfl, mlb, ruuvi) instead of calling those services itself. Any source that fails is skipped.
 
 Wake-up moment: once a day, when quiet hours end (or at VBHUB_MORNING_AT if quiet hours are
 off), the summary goes up with a wave and holds for VBHUB_MORNING_HOLD seconds (default 900).
@@ -60,7 +60,7 @@ class MorningPlugin(Plugin):
         Opt("morning_hold", 900.0, "How long the wake-up moment stays up (seconds)", low=0),
         Opt("morning_days", list(DAYS), "Days with a wake-up moment"),
     ]
-    uses = ("weather", "calendar", "countdown", "trip", "nfl", "mlb", "occasions", "sky")
+    uses = ("weather", "calendar", "countdown", "trip", "nfl", "mlb", "occasions", "sky", "ruuvi")
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -119,6 +119,8 @@ class MorningPlugin(Plugin):
             extras.append(fit(name.upper(), right[0] if right else when(days)))
         if "occasions" in p:   # birthdays, anniversaries and holidays today lead the highlights
             extras = (await self._try("occasions", p["occasions"].today_lines(today)) or []) + extras
+        if "ruuvi" in p:       # indoor sensors, after the day's highlights
+            extras += await self._try("ruuvi", p["ruuvi"].morning_lines(today)) or []
         if "sky" in p:         # full moon and sunrise/sunset: only when there's room left
             extras += await self._try("sky", p["sky"].morning_lines(today)) or []
 

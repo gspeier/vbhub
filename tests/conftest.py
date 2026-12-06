@@ -4,6 +4,9 @@ import os
 os.environ.setdefault("VBHUB_ALLOWED_HOSTS", "testserver")
 # Tests never reach Wikipedia for daily facts; test_facts.py turns it on with a fake.
 os.environ.setdefault("VBHUB_FACTS_WIKI", "false")
+# The hub's own quiet hours (10 p.m. to 7 a.m.) would hold the API tests' messages when the suite runs
+# at night; tests that are about quiet hours set their own.
+os.environ.setdefault("VBHUB_QUIET_HOURS", "")
 
 import pytest
 
