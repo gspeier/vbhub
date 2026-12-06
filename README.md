@@ -406,6 +406,10 @@ headline from the Good News Network and from ScienceDaily, never the same one tw
 **ruuvi** — your Ruuvi sensors, read straight from the Ruuvi Gateway on your home network (its
 `/history` page), so nothing goes through the cloud. Set `VBHUB_RUUVI_HOST` to the Gateway's address,
 and if you turned on a bearer token in the Gateway's Access Settings, put it in `VBHUB_RUUVI_TOKEN`.
+**Gateway somewhere else** (a cabin, another home)? Run `bash scripts/setup-ruuvi-cloud.sh` once instead:
+it signs in to Ruuvi Cloud with the email you use in Ruuvi Station (Ruuvi emails a short code), sets
+`VBHUB_RUUVI_SOURCE=cloud`, and lists your sensors. The board then reads Ruuvi Cloud every 5 minutes and
+uses the names you gave the sensors in the app.
 Name the sensors with `VBHUB_RUUVI_SENSORS=INSIDE=9C2C,GARAGE=1A2B,FREEZER=4F11`: the four characters
 are the end of each sensor's default name in the Ruuvi Station app ("Ruuvi 9C2C"), and the screen
 lists them in that order (five a page). Left blank, every sensor the Gateway hears shows under its
