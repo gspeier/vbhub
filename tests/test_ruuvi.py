@@ -141,3 +141,76 @@ def test_long_names_are_shortened_without_breaking_the_red_tile(monkeypatch):
 def test_alert_for_unknown_sensor_is_a_setting_error(monkeypatch):
     with pytest.raises(SettingError, match="GARAGE"):
         make(monkeypatch, Gateway(), sensors="FREEZER=9C2C", alerts="GARAGE<32")
+
+
+# ---------------------------------------------------------- Ruuvi Cloud ----
+V5 = "0201061BFF99040512FC5394C37C0004FFFC040CAC364200CDCBB8334C884F"   # Ruuvi's own example: 24.3°C, 53.49%
+
+
+def test_decoding_matches_ruuvis_examples():
+    from vbhub.plugins.ruuvi import decode
+    assert decode(V5) == {"t": 24.3, "h": 53.49, "v": 2.977}
+    assert decode("03291A1ECE1EFC18F94202CA0B53") == {"t": 26.3, "h": 20.5, "v": 2.899}     # older firmware
+    assert decode("0580" + "00" * 22) is None                                              # "no reading"
+    assert decode("0201061BFF9904E1" + "00" * 20) is None                                  # not a format we read
+    assert decode("zz") is None and decode("051") is None
+
+
+class Cloud:
+    def __init__(self):
+        self.sensors, self.status = [], 200
+
+    def handler(self, request):
+        assert request.url.host == "network.ruuvi.com" and request.url.path == "/sensors-dense"
+        assert request.url.params["measurements"] == "true"
+        if self.status != 200 or request.headers.get("authorization") != "Bearer 1234/abc":
+            return httpx.Response(401, json={"result": "error"})
+        return httpx.Response(200, json={"result": "success", "data": {"sensors": self.sensors}})
+
+
+def cloud_plugin(monkeypatch, cloud, **env):
+    monkeypatch.setenv("VBHUB_RUUVI_SOURCE", "cloud")
+    monkeypatch.setenv("VBHUB_RUUVI_CLOUD_TOKEN", "1234/abc")
+    monkeypatch.delenv("VBHUB_RUUVI_HOST", raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(f"VBHUB_RUUVI_{k.upper()}", v)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(cloud.handler))
+    return RuuviPlugin(Settings(plugins=["ruuvi"]), http, Store(":memory:"))
+
+
+def sensor(mac, name, data, ago=60, offset=0.0):
+    return {"sensor": mac, "name": name, "offsetTemperature": offset, "offsetHumidity": 0,
+            "measurements": [{"gwmac": "AA:BB:CC:00:00:01", "rssi": -70, "data": data,
+                              "timestamp": int(time.time() - ago - 600)},
+                             {"gwmac": "AA:BB:CC:00:00:01", "rssi": -70, "data": data,
+                              "timestamp": int(time.time() - ago)}]}
+
+
+def test_cloud_uses_ruuvi_station_names_and_offsets(monkeypatch):
+    cloud = Cloud()
+    cloud.sensors = [sensor("CA:FE:00:00:9C:2C", "Cabin", V5, offset=-1.0),
+                     sensor("CA:FE:00:00:1A:2B", "Shed", "0580" + "00" * 22)]   # no usable reading: left out
+    p = cloud_plugin(monkeypatch, cloud)
+    assert p.interval == 300                                                      # every 5 minutes
+    text = grid_to_text(asyncio.run(p.build()))
+    assert "CABIN" in text and "74° 53%" in text                                  # (24.3 - 1.0)°C = 74°F
+    assert "SHED" not in text
+
+
+def test_cloud_with_your_own_names(monkeypatch):
+    cloud = Cloud()
+    cloud.sensors = [sensor("CA:FE:00:00:9C:2C", "Cabin", V5)]
+    p = cloud_plugin(monkeypatch, cloud, sensors="LIVING ROOM=9C2C")
+    assert "LIVING ROOM" in grid_to_text(asyncio.run(p.build()))
+
+
+def test_cloud_sign_in_problem_says_what_to_do(monkeypatch):
+    cloud = Cloud()
+    cloud.status = 401
+    p = cloud_plugin(monkeypatch, cloud)
+    with pytest.raises(ValueError, match="setup-ruuvi-cloud"):
+        asyncio.run(p.build())
+    monkeypatch.delenv("VBHUB_RUUVI_CLOUD_TOKEN")
+    p2 = RuuviPlugin(Settings(plugins=["ruuvi"]), None, Store(":memory:"))
+    with pytest.raises(ValueError, match="setup-ruuvi-cloud"):
+        asyncio.run(p2.build())

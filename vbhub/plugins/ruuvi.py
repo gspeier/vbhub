@@ -1,4 +1,5 @@
-"""Ruuvi sensors, read from your Ruuvi Gateway over the home network (its /history page; no cloud).
+"""Ruuvi sensors: from your Ruuvi Gateway on the home network (its /history page), or from Ruuvi Cloud
+when the Gateway is somewhere else (VBHUB_RUUVI_SOURCE=cloud; run scripts/setup-ruuvi-cloud.sh once).
 
   {green} SENSORS
   INSIDE           68° 35%
@@ -8,7 +9,7 @@
 
 Name your sensors with VBHUB_RUUVI_SENSORS=INSIDE=9C2C,GARAGE=1A2B: the four characters are the end of
 each sensor's MAC address, the same ones in its default name in the Ruuvi Station app ("Ruuvi 9C2C").
-Left blank, every sensor the Gateway hears shows under that default name.
+Left blank, every sensor shows: under the name you gave it in Ruuvi Station (cloud), or its default name.
 
 Alerts (VBHUB_RUUVI_ALERTS=FREEZER>10,GARAGE<32,BASEMENT>60%): temperatures in your weather units, a %
 means humidity. A sensor out of range on two checks in a row interrupts the board once and goes to your
@@ -22,6 +23,7 @@ import logging
 import re
 import time
 
+from ..config import Settings
 from ..options import Opt, SettingError
 from ..render import cell_len, lr, render_lines, render_text
 from ..scheduler import PRIORITIES, Message
@@ -29,12 +31,37 @@ from .base import Plugin, Screens
 
 log = logging.getLogger("vbhub.ruuvi")
 ROWS = 5                                  # sensors per screen, under the title
+CLOUD = "https://network.ruuvi.com"
 _ALERT = re.compile(r"^\s*(.+?)\s*([<>])\s*(-?\d+(?:\.\d+)?)\s*(%?)\s*$")
 
 
 def short_id(mac: str) -> str:
     """'AA:BB:CC:DD:9C:2C' -> '9C2C', as in the Ruuvi Station app's default sensor names."""
     return re.sub(r"[^0-9A-F]", "", mac.upper())[-4:]
+
+
+def decode(hexdata: str) -> dict | None:
+    """A RuuviTag's raw broadcast (as Ruuvi Cloud stores it) -> {'t': °C, 'h': %, 'v': volts}, or None.
+    Reads data formats 5 (RAWv2, current tags) and 3 (RAWv1, older firmware)."""
+    s = (hexdata or "").upper()
+    at = s.find("FF9904")                    # manufacturer data from Ruuvi Innovations (0x0499)
+    try:
+        raw = bytes.fromhex(s[at + 6:] if at >= 0 else s)
+    except ValueError:                       # not hex, or cut short
+        return None
+    if len(raw) >= 15 and raw[0] == 5:
+        t = int.from_bytes(raw[1:3], "big", signed=True)
+        h = int.from_bytes(raw[3:5], "big")
+        power = int.from_bytes(raw[13:15], "big")
+        if t == -32768:
+            return None
+        return {"t": t * 0.005, "h": None if h == 0xFFFF else h * 0.0025,
+                "v": None if power >> 5 == 2047 else ((power >> 5) + 1600) / 1000}
+    if len(raw) >= 14 and raw[0] == 3:
+        t = (raw[2] & 0x7F) + raw[3] / 100
+        return {"t": -t if raw[2] & 0x80 else t, "h": raw[1] / 2,
+                "v": int.from_bytes(raw[12:14], "big") / 1000}
+    return None
 
 
 def parse_sensors(spec: str) -> list[tuple[str, str]]:
@@ -63,10 +90,14 @@ def parse_alerts(spec: str) -> list[tuple[str, str, float, str]]:
 class RuuviPlugin(Plugin):
     name = "ruuvi"
     title = "Sensors"
-    about = "Ruuvi sensors, read from your Ruuvi Gateway on the home network (no cloud)"
+    about = "Ruuvi sensors, from your Ruuvi Gateway on the home network or from Ruuvi Cloud"
     options = [
+        Opt("ruuvi_source", "gateway", "gateway: read the Gateway on your home network; cloud: read Ruuvi Cloud "
+            "(for a Gateway somewhere else; run scripts/setup-ruuvi-cloud.sh)", choices=("gateway", "cloud")),
         Opt("ruuvi_host", None, "The Gateway's IP address or name, e.g. 192.168.1.60 or ruuvigateway9c2c.local"),
         Opt("ruuvi_token", None, "The Gateway's bearer token (its Access Settings page), if you set one",
+            kind="secret"),
+        Opt("ruuvi_cloud_token", None, "Ruuvi Cloud sign-in, filled in by scripts/setup-ruuvi-cloud.sh",
             kind="secret"),
         Opt("ruuvi_sensors", "", "NAME=last 4 of the MAC, comma-separated, e.g. INSIDE=9C2C,GARAGE=1A2B "
             "(blank = every sensor the Gateway hears)"),
@@ -81,8 +112,12 @@ class RuuviPlugin(Plugin):
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
+        self.cloud = self.get("ruuvi_source") == "cloud"
         self.host = (self.get("ruuvi_host") or "").strip().rstrip("/")
         self.token = self.get("ruuvi_token")
+        self.cloud_token = self.get("ruuvi_cloud_token")
+        if self.cloud and Settings.raw("ruuvi_interval") is None:
+            self.interval = 300                 # Ruuvi Cloud: every 5 minutes is plenty, and polite
         self.names = parse_sensors(self.get("ruuvi_sensors"))
         self.alerts = parse_alerts(self.get("ruuvi_alerts"))
         known = {n for n, _ in self.names}
@@ -97,35 +132,64 @@ class RuuviPlugin(Plugin):
 
     # -- reading the Gateway --
     async def fetch(self) -> dict:
-        """The Gateway's latest readings, merged into what's remembered: {short id: reading}."""
-        if not self.host:
-            raise ValueError("set VBHUB_RUUVI_HOST to your Ruuvi Gateway's address")
+        """The latest readings, merged into what's remembered: {short id: reading}."""
         seen = dict(self.kv("seen", {}) or {})
         if time.time() - self._fetched < 20:            # build and watch share one poll
             return seen
+        for sid, r in (await (self._cloud() if self.cloud else self._gateway())).items():
+            if float(r["at"]) >= float((seen.get(sid) or {}).get("at", 0)):
+                seen[sid] = r
+        self._fetched = time.time()
+        self.kv_set("seen", seen)
+        return seen
+
+    async def _cloud(self) -> dict:
+        if not self.cloud_token:
+            raise ValueError("run scripts/setup-ruuvi-cloud.sh to sign in to Ruuvi Cloud")
+        r = await self.http.get(f"{CLOUD}/sensors-dense", timeout=20,
+                                params={"measurements": "true", "sharedToMe": "true", "mode": "dense"},
+                                headers={"Authorization": f"Bearer {self.cloud_token}"})
+        if r.status_code in (401, 403):
+            raise ValueError("Ruuvi Cloud didn't accept the sign-in: run scripts/setup-ruuvi-cloud.sh again")
+        r.raise_for_status()
+        out = {}
+        for sensor in ((r.json().get("data") or {}).get("sensors") or []):
+            latest = max(sensor.get("measurements") or [], key=lambda m: float(m.get("timestamp") or 0),
+                         default=None)
+            reading = decode(latest.get("data", "")) if latest else None
+            if reading is None:
+                continue
+            reading["t"] += float(sensor.get("offsetTemperature") or 0)
+            if reading["h"] is not None:
+                reading["h"] += float(sensor.get("offsetHumidity") or 0)
+            name = str(sensor.get("name") or "").strip().upper()
+            out[short_id(sensor.get("sensor", ""))] = {**reading, "at": float(latest["timestamp"]),
+                                                       **({"name": name} if name else {})}
+        return out
+
+    async def _gateway(self) -> dict:
+        if not self.host:
+            raise ValueError("set VBHUB_RUUVI_HOST to your Ruuvi Gateway's address")
         url = self.host if self.host.startswith("http") else f"http://{self.host}"
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         r = await self.http.get(f"{url}/history", headers=headers, timeout=10)
         if r.status_code in (401, 403) or "auth.html" in str(r.headers.get("location", "")):
             raise ValueError("the Gateway refused the request: check VBHUB_RUUVI_TOKEN against its Access Settings")
         r.raise_for_status()
-        tags = (r.json().get("data") or {}).get("tags") or {}
-        for mac, t in tags.items():
+        out = {}
+        for mac, t in ((r.json().get("data") or {}).get("tags") or {}).items():
             if t.get("temperature") is None:              # not a Ruuvi sensor, or not decoded
                 continue
-            sid = short_id(mac)
-            at = float(t.get("timestamp") or time.time())
-            if at >= float((seen.get(sid) or {}).get("at", 0)):
-                seen[sid] = {"t": float(t["temperature"]), "h": t.get("humidity"), "v": t.get("voltage"), "at": at}
-        self._fetched = time.time()
-        self.kv_set("seen", seen)
-        return seen
+            out[short_id(mac)] = {"t": float(t["temperature"]), "h": t.get("humidity"), "v": t.get("voltage"),
+                                  "at": float(t.get("timestamp") or time.time())}
+        return out
 
     def sensors(self, seen: dict) -> list[tuple[str, dict | None]]:
         """(name, reading or None) in the order you listed them, or every heard sensor if you didn't."""
         if self.names:
             return [(name, seen.get(sid)) for name, sid in self.names]
-        return [(f"RUUVI {sid}", r) for sid, r in sorted(seen.items())]
+        named = [(r.get("name") or f"RUUVI {sid}", r) for sid, r in seen.items()]
+        return sorted(named, key=lambda x: x[0])
 
     def temp(self, celsius: float) -> float:
         return celsius * 9 / 5 + 32 if self.fahrenheit else celsius
