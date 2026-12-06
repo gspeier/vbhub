@@ -111,11 +111,11 @@ Defaults:
 <!-- rotation table: made by python -m vbhub.docs -->
 | Block | Sources (in order; a source listed twice comes round twice) |
 |---|---|
-| Weekend morning 07:00-10:00 (sat, sun) | Morning summary, Birthdays & holidays, Weather, Weather alerts, Sun & moon, Quote of the day, Eagles, Morning summary, Today's calendar, Italian word of the day, On this day, Activity rings, Trip, Fun facts, Art, Birthdays this month, 5-day forecast, BBC News, Dad joke, Good news, Air quality, Snow season, Home |
-| Weekend 10:00-22:00 (sat, sun) | Eagles, Birthdays & holidays, Weather, Weather alerts, Yankees, Smoker, Trivia, Fun facts, On this day, Activity rings, Today's calendar, Art, Countdowns, Quote of the day, Italian word of the day, Trip, Weather, Trivia, Northern lights, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Dad joke, New music, Tour dates, Movies, Overhead now, Lake temperature, Science, Good news, Teams, Home, Earthquakes |
-| Morning 06:00-09:00 | Morning summary, Birthdays & holidays, Quote of the day, Today's calendar, Weather, Weather alerts, Morning summary, Italian word of the day, Trip, Countdowns, Eagles, Markets, Sun & moon, Birthdays this month, 5-day forecast, BBC News, Air quality, Snow season, Gas prices, Good news, Dad joke, Home |
-| Day 09:00-17:00 | Weather, Weather alerts, Birthdays & holidays, BBC News, Fun facts, Trivia, On this day, Markets, Trip, Art, Quote of the day, Activity rings, Italian word of the day, Countdowns, Yankees, Trivia, Fun facts, On this day, Eagles, Sun & moon, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Air quality, Lake temperature, Snow season, Earthquakes, Gas prices, New music, Tour dates, Overhead now, Good news, Science, Playoffs |
-| Evening 17:00-22:00 | Eagles, Birthdays & holidays, Northern lights, Yankees, Smoker, Weather, Weather alerts, Trivia, Activity rings, Today's calendar, Fun facts, Art, On this day, Countdowns, Trip, Trivia, Sun & moon, Activity rings, Northern lights, Birthdays this month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Teams, Air quality, Earthquakes, New music, Movies, Dad joke, Overhead now, Home, Good news, Science |
+| Weekend morning 07:00-10:00 (sat, sun) | Morning summary, Birthdays & holidays, Weather, Weather alerts, Sun & moon, Quote of the day, Eagles, Morning summary, Today's calendar, Italian word of the day, On this day, Activity rings, Trip, Fun facts, Art, Birthdays this month, 5-day forecast, BBC News, Dad joke, Good news, Air quality, Snow season, Home, Sensors |
+| Weekend 10:00-22:00 (sat, sun) | Eagles, Birthdays & holidays, Weather, Weather alerts, Yankees, Smoker, Trivia, Fun facts, On this day, Activity rings, Today's calendar, Art, Countdowns, Quote of the day, Italian word of the day, Trip, Weather, Trivia, Northern lights, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Dad joke, New music, Tour dates, Movies, Overhead now, Lake temperature, Science, Good news, Teams, Home, Sensors, Earthquakes |
+| Morning 06:00-09:00 | Morning summary, Birthdays & holidays, Quote of the day, Today's calendar, Weather, Weather alerts, Morning summary, Italian word of the day, Trip, Countdowns, Eagles, Markets, Sun & moon, Birthdays this month, 5-day forecast, BBC News, Air quality, Snow season, Gas prices, Good news, Dad joke, Home, Sensors |
+| Day 09:00-17:00 | Weather, Weather alerts, Birthdays & holidays, BBC News, Fun facts, Trivia, On this day, Markets, Trip, Art, Quote of the day, Activity rings, Italian word of the day, Countdowns, Yankees, Trivia, Fun facts, On this day, Eagles, Sun & moon, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Air quality, Lake temperature, Snow season, Earthquakes, Gas prices, New music, Tour dates, Overhead now, Good news, Science, Playoffs, Sensors |
+| Evening 17:00-22:00 | Eagles, Birthdays & holidays, Northern lights, Yankees, Smoker, Weather, Weather alerts, Trivia, Activity rings, Today's calendar, Fun facts, Art, On this day, Countdowns, Trip, Trivia, Sun & moon, Activity rings, Northern lights, Birthdays this month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Teams, Air quality, Earthquakes, New music, Movies, Dad joke, Overhead now, Home, Sensors, Good news, Science |
 | Any other time | Weather, Birthdays & holidays, Fun facts, Quote of the day, On this day, Countdowns, Today's calendar, Italian word of the day, Art, Birthdays this month, Birthdays next month, 5-day forecast, BBC News, Coming up in the sky, Teams, Playoffs, Air quality, Lake temperature, Earthquakes, New music, Tour dates, Movies, Dad joke, Good news, Science |
 <!-- end of rotation table -->
 
@@ -402,6 +402,28 @@ adsbdb routes, no key); skipped when the sky is empty. **homeassistant** — a H
 entities you list, and an interrupt when one changes into a state you name
 (`VBHUB_HA_ALERTS=cover.garage_door=open:GARAGE IS OPEN`). **goodnews** and **science** — a
 headline from the Good News Network and from ScienceDaily, never the same one twice.
+
+**ruuvi** — your Ruuvi sensors, read straight from the Ruuvi Gateway on your home network (its
+`/history` page), so nothing goes through the cloud. Set `VBHUB_RUUVI_HOST` to the Gateway's address,
+and if you turned on a bearer token in the Gateway's Access Settings, put it in `VBHUB_RUUVI_TOKEN`.
+Name the sensors with `VBHUB_RUUVI_SENSORS=INSIDE=9C2C,GARAGE=1A2B,FREEZER=4F11`: the four characters
+are the end of each sensor's default name in the Ruuvi Station app ("Ruuvi 9C2C"), and the screen
+lists them in that order (five a page). Left blank, every sensor the Gateway hears shows under its
+default name, which is a handy way to find the codes. Alerts: `VBHUB_RUUVI_ALERTS=FREEZER>10,GARAGE<32,BASEMENT>60%`
+(temperatures in your weather units; `%` means humidity). A sensor out of range on two checks in a
+row (a minute apart) gets a red tile on the screen, interrupts the board once and goes to your phone,
+and you hear when it's back. A sensor not heard from for an hour (`VBHUB_RUUVI_SILENT_MINUTES`) gets
+one phone alert. The morning summary gets a line for the first one or two sensors when there's room
+(`VBHUB_RUUVI_MORNING` picks others). During quiet hours, phone alerts still arrive; the board waits
+for morning unless you add `plugin:ruuvi` to `VBHUB_QUIET_ALLOW`.
+
+```
+█ SENSORS
+INSIDE           68° 35%
+GARAGE           31° 62%
+█FREEZER         14°
+BASEMENT    NO SIGNAL
+```
 
 **flights** — Delta One fares 2 to 8 weeks out, from Google Flights through SerpApi (free key), on
 three pages: **Asia** (Tokyo, Seoul, Shanghai, Manila), **Europe** (London, Paris, Amsterdam, Dublin,
