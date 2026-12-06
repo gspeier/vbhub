@@ -78,3 +78,38 @@ def test_failed_write_is_retried():
         await _run_for(s, 0.2)
         return d.writes
     assert asyncio.run(go()) == [g("RETRY ME")]
+
+
+# ------------------------------------------------- saved across restarts ----
+def test_waiting_messages_survive_a_restart(tmp_path):
+    import time
+
+    from vbhub.store import Store
+    db = str(tmp_path / "hub.db")
+    s = Scheduler(VirtualDriver(echo=False), Store(db), min_interval=100)
+    s.submit(Message(grid=g("DINNER AT 7"), priority=90, source="home-assistant", hold_seconds=600))
+    s.submit(Message(grid=g("FACT"), priority=10, source="plugin:facts"))       # the hub rebuilds its own
+    s.submit(Message(grid=g("ROTATION"), priority=10, source="api", key="rotation"))
+    s.submit(Message(grid=g("OLD"), priority=50, source="cli", ttl_seconds=60,
+                     created_at=time.time() - 120))                              # already expired
+    s.submit(Message(grid=g("STALE"), priority=50, source="cli", created_at=time.time() - 2 * 86400))
+
+    again = Scheduler(VirtualDriver(echo=False), Store(db), min_interval=100)
+    assert again.restore() == 1
+    [m] = again.pending()
+    assert m.grid == g("DINNER AT 7") and m.hold_seconds == 600 and m.source == "home-assistant"
+    assert again.restore() == 0                                                  # no doubles
+
+
+def test_written_and_cancelled_messages_are_forgotten(tmp_path):
+    from vbhub.store import Store
+    db = str(tmp_path / "hub.db")
+
+    async def go():
+        s = Scheduler(VirtualDriver(echo=False), Store(db), min_interval=0.01)
+        s.submit(Message(grid=g("SHOWN"), source="cli"))
+        await _run_for(s, 0.05)
+        gone = s.submit(Message(grid=g("TAKEN BACK"), source="web"))
+        s.cancel(gone.id)
+    asyncio.run(go())
+    assert Scheduler(VirtualDriver(echo=False), Store(db)).restore() == 0

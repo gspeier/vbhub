@@ -5,7 +5,8 @@ time block's playlist every `dwell_seconds` and puts the result up at low priori
 Anything more important (live games, alerts, manual messages) cuts in ahead of it.
 
 Configure with rotation.json (VBHUB_ROTATION_FILE); see DEFAULT below for the shape.
-A plugin can appear more than once in a playlist to show up more often.
+A plugin can appear more than once in a playlist to show up more often. A block's "from" and "to"
+can be a time ("17:00") or follow the sun at home: "sunrise", "sunset", "sunset-30", "sunrise+45".
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from .fmt import DAY_KEYS as DAYS
 from .plugins.base import Screens, to_message
 from .render import blank_grid, render_text
 from .scheduler import PRIORITIES, Message
+from .sun import resolve
 
 log = logging.getLogger("vbhub.rotation")
 
@@ -57,10 +59,13 @@ DEFAULT = {
 }
 
 
-def _in_block(b: dict, local: dt.datetime) -> bool:
+def _in_block(b: dict, local: dt.datetime, lat: float | None = None, lon: float | None = None) -> bool:
     if b.get("days") and DAYS[local.weekday()] not in [d.lower()[:3] for d in b["days"]]:
         return False
-    start, end = dt.time.fromisoformat(b["from"]), dt.time.fromisoformat(b["to"])
+    start = resolve(b["from"], local.date(), local.tzinfo, lat, lon)
+    end = resolve(b["to"], local.date(), local.tzinfo, lat, lon)
+    if start is None or end is None:      # no sunrise or sunset today (far north): skip the block
+        return False
     t = local.time()
     return start <= t < end if start < end else (t >= start or t < end)
 
@@ -80,6 +85,7 @@ class Rotator:
         self.last_shown: str | None = None
         self._next: list[tuple[str, object]] = []   # the rest of a set of screens, shown on the next turns
         self.last_step_at: float | None = None
+        self._bad_blocks: set = set()
 
     # -- state --
     def _save(self) -> None:
@@ -101,8 +107,19 @@ class Rotator:
 
     def block(self, now: dt.datetime | None = None) -> tuple[str, list[str]]:
         local = now or dt.datetime.now(self.settings.zone)
+        try:
+            lat, lon = self.settings.get("weather_lat"), self.settings.get("weather_lon")
+        except ValueError:                  # a bad location only matters to sun-based blocks
+            lat = lon = None
         for b in self.config.get("blocks", []):
-            if _in_block(b, local):
+            try:
+                inside = _in_block(b, local, lat, lon)
+            except (ValueError, KeyError) as e:     # a typo in rotation.json skips that block, not the rotation
+                if b.get("name") not in self._bad_blocks:
+                    self._bad_blocks.add(b.get("name"))
+                    log.error("rotation block %r is skipped: %s", b.get("name"), e)
+                continue
+            if inside:
                 return b.get("name", f"{b['from']}-{b['to']}"), b["plugins"]
         return "default", self.config.get("default") or list(self.plugins)
 

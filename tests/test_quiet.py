@@ -70,3 +70,15 @@ def test_settle_screen_bypasses_quiet():
     asyncio.run(r.settle())
     [m] = s.pending()
     assert grid_to_text(m.grid) == "GOOD NIGHT" and q.allows(m)
+
+
+def test_overnight_only_the_newest_from_each_sender_waits():
+    s = Scheduler(VirtualDriver(echo=False), min_interval=100)
+    s.quiet = QuietHours((dt.time(0), dt.time(23, 59)), TZ, allow=("cli",))
+    for text in ("GARAGE OPEN", "GARAGE CLOSED"):
+        s.submit(Message(grid=render_text(text).grid, source="home-assistant"))
+    s.submit(Message(grid=render_text("HI").grid, source="family:alex"))
+    s.submit(Message(grid=render_text("AWAKE").grid, source="cli"))      # allowed: goes up, not trimmed
+    s.submit(Message(grid=render_text("ALSO").grid, source="cli"))
+    texts = sorted(grid_to_text(m.grid) for m in s.pending())
+    assert texts == ["ALSO", "AWAKE", "GARAGE CLOSED", "HI"]

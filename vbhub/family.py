@@ -77,7 +77,9 @@ class FamilyBoard:
         return msg
 
     def cancel(self, who: Identity, msg_id: str) -> bool:
-        if msg_id not in self._ids[who.email]:
+        mine = msg_id in self._ids[who.email] or any(        # or saved from before a restart
+            m.id == msg_id and m.source == self.source(who) for m in self.scheduler.pending())
+        if not mine:
             return False
         return self.scheduler.cancel(msg_id)
 

@@ -8,6 +8,10 @@ Rules:
 - Messages with a ttl expire from the queue if they can't be shown in time.
 - Messages with the same `key` replace each other in the queue (plugins use this so
   a stale weather update never piles up behind a fresh one).
+- Messages from people and other systems (not the hub's own sources) are saved in the store while
+  they wait, so a restart doesn't lose them: a message sent during quiet hours still goes up in the
+  morning after a power cut or an update. Quiet hours keep only the newest from each sender, and
+  anything older than a day is dropped.
 """
 from __future__ import annotations
 
@@ -25,6 +29,9 @@ log = logging.getLogger("vbhub.scheduler")
 
 PRIORITIES = {"low": 10, "normal": 50, "high": 90, "urgent": 100}
 _seq = itertools.count()
+SAVED_KEY = "scheduler:waiting"
+SAVED_MAX_AGE = 24 * 3600            # a message that waited longer than a day is no longer news
+_OWN_SOURCES = ("plugin:", "quiet:", "web:")   # the hub rebuilds these itself; never worth saving
 
 
 def parse_priority(p) -> int:
@@ -76,6 +83,16 @@ class Message:
             return None
         return self.written_at + self.hold_seconds
 
+    @property
+    def saved(self) -> bool:
+        """From a person or another system, so worth keeping across a restart."""
+        return self.key != "rotation" and not self.source.startswith(_OWN_SOURCES)
+
+    def to_saved(self) -> dict:
+        return {k: getattr(self, k) for k in (
+            "grid", "priority", "hold_seconds", "ttl_seconds", "key", "source", "summary", "id", "created_at",
+            "transition", "animation", "hold_priority", "bypass_quiet")}
+
     def to_dict(self, include_grid: bool = False) -> dict:
         d = dict(id=self.id, priority=self.priority, source=self.source, key=self.key,
                  summary=self.summary, hold_seconds=self.hold_seconds, ttl_seconds=self.ttl_seconds,
@@ -97,9 +114,54 @@ class Scheduler:
         self._pending: list[Message] = []
         self._wake = asyncio.Event()
         self.quiet = None  # QuietHours, set by the app
+        self._saved_ids: list[str] = []
+
+    # ---- saving what's waiting --------------------------------------------
+    def restore(self, now: float | None = None) -> int:
+        """Put back the messages that were waiting when the hub stopped. Returns how many."""
+        if not self.store:
+            return 0
+        now = now or time.time()
+        back = 0
+        for d in self.store.kv_get(SAVED_KEY, []) or []:
+            try:
+                msg = Message(**d)
+            except TypeError:
+                continue
+            if now - msg.created_at > SAVED_MAX_AGE or (msg.expires_at and now > msg.expires_at):
+                continue
+            if any(m.id == msg.id for m in self._pending):
+                continue
+            self._pending.append(msg)
+            back += 1
+        if back:
+            log.info("put back %d message(s) that were waiting before the restart", back)
+            self._wake.set()
+        self._save()
+        return back
+
+    def _save(self) -> None:
+        if not self.store:
+            return
+        keep = [m for m in sorted(self._pending, key=lambda m: m.seq) if m.saved]
+        ids = [m.id for m in keep]
+        if ids == self._saved_ids:
+            return
+        try:
+            self.store.kv_set(SAVED_KEY, [m.to_saved() for m in keep])
+            self._saved_ids = ids
+        except Exception:   # saving is a safety net; the queue still works without it
+            log.exception("couldn't save the waiting messages")
+
+    def _quiet_holds(self, msg: Message) -> bool:
+        return bool(self.quiet and self.quiet.active() and not self.quiet.allows(msg))
 
     # ---- queue management -------------------------------------------------
     def submit(self, msg: Message) -> Message:
+        if msg.saved and self._quiet_holds(msg):
+            # Overnight, only the newest from each sender waits for morning, not a backlog.
+            self._pending = [m for m in self._pending
+                             if not (m.source == msg.source and m.saved and self._quiet_holds(m))]
         if msg.key:
             for old in self._pending:
                 # Don't let a routine update erase a celebration that hasn't played yet.
@@ -111,6 +173,7 @@ class Scheduler:
                     msg.priority = max(msg.priority, old.priority)
             self._pending = [m for m in self._pending if m.key != msg.key]
         self._pending.append(msg)
+        self._save()
         self._wake.set()
         return msg
 
@@ -127,11 +190,13 @@ class Scheduler:
     def cancel(self, msg_id: str) -> bool:
         before = len(self._pending)
         self._pending = [m for m in self._pending if m.id != msg_id]
+        self._save()
         return len(self._pending) < before
 
     def clear(self) -> int:
         n = len(self._pending)
         self._pending = []
+        self._save()
         return n
 
     def release_hold(self) -> None:
@@ -147,7 +212,9 @@ class Scheduler:
                 log.info("dropping expired message %s (%s)", m.id, m.source)
             else:
                 keep.append(m)
-        self._pending = keep
+        if len(keep) < len(self._pending):
+            self._pending = keep
+            self._save()
 
     def _held(self, now: float) -> bool:
         return bool(self.current and self.current.hold_until and now < self.current.hold_until)
@@ -184,6 +251,7 @@ class Scheduler:
                 else:
                     self._pending.remove(cand)
                     await self._write(cand)
+                    self._save()
                     continue
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=wait)
