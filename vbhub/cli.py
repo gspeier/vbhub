@@ -73,6 +73,10 @@ def cmd_send(args):
         body["key"] = args.key
     if args.animation:
         body["animation"] = args.animation
+    if args.transition:
+        body["transition"] = args.transition
+    if args.speed:
+        body["transition_speed"] = args.speed
     with _client(args) as c:
         r = c.post("/message", json=body)
     if r.status_code >= 400:
@@ -233,6 +237,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-p", "--priority", default="high", help="low|normal|high|urgent or 0-100 (default high)")
     s.add_argument("--hold", type=parse_duration, help="keep it up this long (e.g. 30m); default from hub")
     s.add_argument("--ttl", type=parse_duration, help="drop from queue if not shown within this time")
+    s.add_argument("-t", "--transition", choices=["classic", "wave", "drift", "curtain", "row", "diagonal"],
+                   help="how the board changes for this message (default: VBHUB_TRANSITION)")
+    s.add_argument("--speed", choices=["gentle", "fast"], help="transition speed (default: VBHUB_TRANSITION_SPEED)")
     s.add_argument("--key", help="replace any queued message with the same key")
     s.set_defaults(func=cmd_send)
 

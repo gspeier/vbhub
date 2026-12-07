@@ -195,7 +195,17 @@ CORE: list[Group] = [
             "° is dropped from text (28° -> 28) and {heart} gives you the heart."),
         Opt("board_color", "white", "The color of your board. On a white board, white and black tiles swap so "
             "stripes, checkerboards and borders stay visible.", choices=("white", "black")),
-        Opt("transitions", True, "Animated transitions for effects (board firmware v4.0+); falls back if unsupported"),
+        Opt("transitions", True, "Animated transitions (board firmware v4.0+); false = always classic. Falls back "
+            "if the board doesn't support them"),
+        Opt("transition", "classic", "How the board changes for everyday messages, as in the Vestaboard app: "
+            "classic, wave (left to right), drift (right to left), curtain (outside in), or row, diagonal. The "
+            "app's own setting doesn't reach the hub's messages, so set it here.",
+            choices=("classic", "wave", "drift", "curtain", "row", "diagonal")),
+        Opt("transition_speed", "gentle", "gentle (quieter: each column settles first) or fast", choices=("gentle", "fast")),
+        Opt("transition_for", [], "A different transition for some sources, e.g. family=curtain,weather=classic,"
+            "cli=wave (source names as in the control panel's history: family, web, cli, a plugin name...)"),
+        Opt("transition_step_ms", 0, "Milliseconds between steps, to fine-tune the speed (0 = use the speed above)",
+            low=0, advanced=True),
         Opt("animations", True, "Multi-frame animations for big moments (slot machine, confetti, fireworks...). "
             "Local connection only."),
         Opt("animation_gap", 2.5, "Seconds between animation frames. Raise it if frames blur together.", low=0),

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vbhub"
-version = "0.8.1"
+version = "0.9.0"
 description = "Single-owner hub for a Vestaboard: queue, priorities, plugins, REST API, CLI"
 requires-python = ">=3.10"
 dependencies = [
