@@ -92,8 +92,16 @@ Pause someone with `"paused": true`. Edits apply without a restart.
 - A message can **hold** the board for a while; only equal or higher priority replaces it early.
   A hold can set a **floor** instead, so a touchdown celebration lets the live scoreboard follow
   it but keeps facts and weather out.
-- **Effects**: animated transitions (Wave, Curtain, Diagonal; board firmware v4.0+, with
-  automatic fallback) and short multi-frame sequences. A routine update never erases a
+- **Transitions** (board firmware v4.0+): how the flaps change, named as in the Vestaboard app:
+  **Classic** (all at once), **Wave** (left to right), **Drift** (right to left), **Curtain** (outside in),
+  plus Row and Diagonal, which the app doesn't offer. The app's transition setting doesn't apply to
+  messages sent over the Local API, so the hub sends its own with every message: set
+  `VBHUB_TRANSITION=wave` and `VBHUB_TRANSITION_SPEED=gentle|fast` for everyday messages, and give some
+  sources their own with `VBHUB_TRANSITION_FOR=family=curtain,weather=classic`. Choose one for a single
+  message in the control panel's composer, with `vb send -t drift "Hi"`, or `"transition"` in the API.
+  The big moments (touchdowns, the morning summary, alerts) keep their own quick transitions.
+  `VBHUB_TRANSITIONS=false` turns them all off; if the board rejects them, the hub falls back to Classic.
+- **Effects**: short multi-frame sequences for big moments. A routine update never erases a
   celebration that hasn't played yet.
 - **Animations for the big moments only**: slot machine (kickoff, the smoker's "ready"),
   fireworks (touchdowns, home runs), confetti (wins, birthdays, milestones), typewriter (BBC top
@@ -479,6 +487,7 @@ and `restore.sh`, which puts it all back with one command. The newest 30 are kep
 vb "Dinner at 7"                         # high priority, held 30 min
 vb send "Back in 10" --hold 10m -p urgent
 vb send -l "{green} LINE ONE" -l "LINE TWO" --align left
+vb send -t curtain --speed fast "Dinner's ready"   # transition: classic|wave|drift|curtain|row|diagonal
 vb preview "Will this fit?"              # local render, no hub needed
 vb status · vb queue · vb history -n 20 · vb release · vb clear · vb blank
 vb show nfl                              # put a source up now
@@ -513,7 +522,7 @@ Health numbers; step by step in **[docs/health.md](docs/health.md)**.
 ## API
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/message` · `/preview` | `{text \| lines \| grid, priority, hold_seconds, ttl_seconds, key, align, valign, animation}` |
+| POST | `/message` · `/preview` | `{text \| lines \| grid, priority, hold_seconds, ttl_seconds, key, align, valign, animation, transition, transition_speed}` |
 | POST | `/events/{plugin}` | push data (`health`, `smoker`) |
 | GET | `/status` · `/queue` · `/history` | board state |
 | DELETE | `/queue` · `/queue/{id}` | clear / cancel |
