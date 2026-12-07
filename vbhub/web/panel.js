@@ -107,6 +107,11 @@
     }
     $("signin").style.display = "none";
     NAMES = s.titles || NAMES;
+    if (s.transition) {             // say what "Usual" means: the hub's VBHUB_TRANSITION setting
+      const t = s.transition, cap = w => w.charAt(0).toUpperCase() + w.slice(1);
+      $("transitionDefault").textContent = !t.on || t.style === "classic" ? "Usual (Classic)"
+        : `Usual (${cap(t.style)}, ${t.speed})`;
+    }
     checkVersion(s.asset_version);
     heartBoard = !!s.heart_board;
     const white = s.board_color !== "black";                       // the board's own color, from the hub
@@ -228,8 +233,10 @@
   $("send").addEventListener("click", async () => {
     $("send").disabled = true;
     try {
-      const res = await post("/message", {text: $("text").value, align, source: "web",
-        priority: $("priority").value, hold_seconds: Number($("hold").value)});
+      const body = {text: $("text").value, align, source: "web",
+        priority: $("priority").value, hold_seconds: Number($("hold").value)};
+      if ($("transition").value) body.transition = $("transition").value;
+      const res = await post("/message", body);
       $("text").value = ""; draft = null;
       $("composeNote").classList.remove("warn");
       $("composeNote").textContent = res.waiting_for_quiet_hours

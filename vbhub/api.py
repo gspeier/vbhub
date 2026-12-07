@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
-from . import __version__, charset, options
+from . import __version__, charset, effects, options
 from .access import AccessDenied, Gatekeeper, Identity
 from .family import FamilyBoard, PostRefused
 from .config import Settings
@@ -87,6 +87,8 @@ class MessageIn(BaseModel):
     source: str = Field(default="api", pattern=SOURCE_PATTERN)
     strict: bool = False
     animation: Literal["slot_machine", "confetti", "fireworks", "typewriter", "dissolve"] | None = None
+    transition: Literal["classic", "wave", "drift", "curtain", "row", "diagonal"] | None = None   # None = the default
+    transition_speed: Literal["gentle", "fast"] | None = None
 
 
 class FamilyPostIn(BaseModel):
@@ -304,7 +306,8 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
         hold = settings.default_hold if body.hold_seconds is None else body.hold_seconds
         msg = scheduler.submit(Message(grid=grid, priority=priority, hold_seconds=hold,
                                        ttl_seconds=body.ttl_seconds, key=body.key, source=body.source,
-                                       animation=body.animation))
+                                       animation=body.animation,
+                                       transition=effects.style(body.transition, body.transition_speed)))
         waiting = quiet.active() and not quiet.allows(msg)
         return {"id": msg.id, "position": scheduler.position(msg.id), "warnings": warnings,
                 "grid": grid, "preview": to_ascii(grid), "waiting_for_quiet_hours": waiting}
@@ -359,6 +362,8 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
         s["board_color"] = settings.board_color
         s["asset_version"] = version
         s["titles"] = {n: p.title or n for n, p in plugins.items()}
+        s["transition"] = {"style": settings.get("transition"), "speed": settings.get("transition_speed"),
+                           "on": bool(settings.get("transitions"))}
         s["you"] = {"name": person.name, "via": person.via}
         return s
 

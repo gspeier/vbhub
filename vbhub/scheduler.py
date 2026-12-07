@@ -22,7 +22,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import animations
+from . import animations, effects
 from .render import Grid, grid_to_text
 
 log = logging.getLogger("vbhub.scheduler")
@@ -277,7 +277,7 @@ class Scheduler:
             for frame_grid in anim:
                 await self.driver.write(frame_grid, None)
                 await asyncio.sleep(animations.gap())
-            await self.driver.write(msg.grid, msg.transition)
+            await self.driver.write(msg.grid, effects.for_message(msg))
         except Exception as e:  # noqa: BLE001
             from .redact import redact
             self.last_error = redact(f"{type(e).__name__}: {e}")
