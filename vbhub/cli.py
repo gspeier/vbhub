@@ -179,12 +179,22 @@ def cmd_quiet(args):
 def cmd_rotation(args):
     path = {"pause": "/rotation/pause", "resume": "/rotation/resume", "next": "/rotation/next"}.get(args.action)
     with _client(args) as c:
-        r = c.post(path) if path else c.get("/rotation")
+        if args.action == "every":
+            if not args.minutes:
+                sys.exit("how often? e.g. vb rotation every 5   (minutes, or 'default')")
+            minutes = None if args.minutes == "default" else float(args.minutes)
+            r = c.post("/rotation/dwell", json={"minutes": minutes})
+        else:
+            r = c.post(path) if path else c.get("/rotation")
+    if r.status_code >= 400:
+        sys.exit(f"error: {r.json().get('detail')}")
     d = r.json()
     if args.action == "next":
         print(f"showing {d['shown']}" if d.get("shown") else "nothing to show")
     else:
-        print(f"{'paused' if d['paused'] else 'running'}; {d['block']} list: {', '.join(d['playlist'])}")
+        every = f"{d['dwell_seconds'] / 60:g} min"
+        print(f"{'paused' if d['paused'] else 'running'}, a new screen every {every}; "
+              f"{d['block']} list: {', '.join(d['playlist'])}")
 
 
 def cmd_show(args):
@@ -270,8 +280,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("quiet", help="quiet hours: vb quiet [on|off|auto]")
     s.add_argument("mode", nargs="?", choices=["on", "off", "auto"])
     s.set_defaults(func=cmd_quiet)
-    s = sub.add_parser("rotation", help="vb rotation [pause|resume|next]")
-    s.add_argument("action", nargs="?", choices=["pause", "resume", "next"])
+    s = sub.add_parser("rotation", help="vb rotation [pause|resume|next|every MINUTES]")
+    s.add_argument("action", nargs="?", choices=["pause", "resume", "next", "every"])
+    s.add_argument("minutes", nargs="?", help="with every: minutes per screen, or 'default'")
     s.set_defaults(func=cmd_rotation)
     s = sub.add_parser("show", help="put a plugin's screen up now, e.g. vb show nfl")
     s.add_argument("plugin")

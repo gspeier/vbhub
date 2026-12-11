@@ -96,6 +96,10 @@ class FamilyPostIn(BaseModel):
     align: Literal["left", "center", "right"] = "center"
 
 
+class DwellIn(BaseModel):
+    minutes: float | None = Field(default=None, gt=0, le=240)   # None = back to the default
+
+
 class QuietIn(BaseModel):
     mode: Literal["auto", "quiet", "awake"]
 
@@ -440,6 +444,14 @@ def create_app(settings: Settings | None = None, driver=None, store: Store | Non
     @app.post("/rotation/resume", dependencies=guarded)
     async def resume():
         rotator.set_paused(False)
+        return rotator.status()
+
+    @app.post("/rotation/dwell", dependencies=guarded)
+    async def set_dwell(body: DwellIn):
+        if body.minutes is not None and body.minutes * 60 < settings.min_interval:
+            raise HTTPException(422, f"the board can change at most every {settings.min_interval:g} seconds "
+                                     f"(VBHUB_MIN_INTERVAL); choose {settings.min_interval / 60:g} minutes or more")
+        rotator.set_dwell(body.minutes * 60 if body.minutes is not None else None)
         return rotator.status()
 
     @app.post("/rotation/next", dependencies=guarded)

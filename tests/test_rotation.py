@@ -166,3 +166,36 @@ def test_a_bad_block_is_skipped_not_fatal(monkeypatch):
            "default": ["d"]}
     r, _ = make_rotator([Fake(n, n) for n in "de"], cfg)
     assert r.block(at(18))[0] == "evening" and r.block(at(12))[0] == "default"
+
+
+# ------------------------------------------------------ how often it changes ----
+def test_changing_how_often_from_the_panel_sticks(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from vbhub.api import create_app
+    db = str(tmp_path / "hub.db")
+
+    def app():
+        return create_app(Settings(driver="virtual", min_interval=15, plugins=[]), driver=VirtualDriver(echo=False),
+                          store=Store(db), background=False)
+
+    with TestClient(app()) as c:
+        r = c.get("/rotation").json()
+        assert r["dwell_seconds"] == r["default_dwell_seconds"] == 150
+        assert c.post("/rotation/dwell", json={"minutes": 5}).json()["dwell_seconds"] == 300
+        assert c.post("/rotation/dwell", json={"minutes": 0.1}).status_code == 422      # faster than the board allows
+        assert c.post("/rotation/dwell", json={"minutes": -1}).status_code == 422
+    with TestClient(app()) as c:                                                         # the hub restarted
+        assert c.get("/rotation").json()["dwell_seconds"] == 300
+        assert c.post("/rotation/dwell", json={"minutes": None}).json()["dwell_seconds"] == 150
+    with TestClient(app()) as c:
+        assert c.get("/rotation").json()["dwell_seconds"] == 150
+
+
+def test_the_new_pace_starts_now_and_shapes_the_forecast():
+    cfg = {"dwell_seconds": 60, "blocks": [], "default": ["a", "b"]}
+    r, _ = make_rotator([Fake("a", "AAA"), Fake("b", "BBB")], cfg)
+    r.set_dwell(600)
+    assert r._wake.is_set() and r.dwell == 600
+    up = r.upcoming(2, at(12))
+    assert up[1]["at"] - up[0]["at"] == 600
