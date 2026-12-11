@@ -76,7 +76,9 @@ class Rotator:
         self.quiet, self.store, self.health = quiet, store, health
         path = Path(str(settings.get("rotation_file")))
         self.config = json.loads(path.read_text()) if path.exists() else DEFAULT
-        self.dwell = float(self.config.get("dwell_seconds", 150))
+        self.default_dwell = float(self.config.get("dwell_seconds", 150))
+        saved = store.kv_get("rotation:dwell", None) if store else None     # set from the control panel
+        self.dwell = float(saved) if saved else self.default_dwell
         self.paused = bool(store.kv_get("rotation:paused", False)) if store else False
         self.disabled = set(store.kv_get("plugins:disabled", [])) if store else set()
         # where each time block's playlist is up to; kept in the store so restarts don't start over
@@ -96,6 +98,14 @@ class Rotator:
     def set_paused(self, paused: bool) -> None:
         self.paused = paused
         self._save()
+        self._wake.set()
+
+    def set_dwell(self, seconds: float | None) -> None:
+        """How long each screen stays up; None goes back to rotation.json's (or the built-in) default.
+        Takes effect now: the next screen goes up and the new pace starts from it."""
+        self.dwell = float(seconds) if seconds else self.default_dwell
+        if self.store:
+            self.store.kv_set("rotation:dwell", float(seconds) if seconds else None)
         self._wake.set()
 
     def set_enabled(self, name: str, enabled: bool) -> None:
@@ -266,4 +276,5 @@ class Rotator:
     def status(self) -> dict:
         block, names = self.playlist()
         return {"paused": self.paused, "block": block, "playlist": names, "dwell_seconds": self.dwell,
+                "default_dwell_seconds": self.default_dwell,
                 "last_shown": self.last_shown, "disabled": sorted(self.disabled), "upcoming": self.upcoming()}
