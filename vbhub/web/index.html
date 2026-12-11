@@ -203,6 +203,18 @@
       <section aria-labelledby="h-rotation">
         <h2 id="h-rotation">What rotates</h2>
         <p id="rotationLine" class="meta"></p>
+        <div class="row" style="margin:4px 0 6px">
+          <label class="field">New screen every
+            <span style="display:inline-flex;gap:8px;align-items:center">
+              <input id="dwell" type="number" min="0.5" max="240" step="0.5" inputmode="decimal"
+                style="width:5.5em;padding:8px 10px;border:1.5px solid var(--ink-soft);border-radius:6px;background:#F4F5F2">
+              <span>minutes</span>
+            </span>
+          </label>
+          <button class="btn small" id="setDwell">Set</button>
+          <button class="btn small" id="resetDwell" hidden>Back to default</button>
+        </div>
+        <p class="note" id="dwellNote"></p>
         <div class="actions" style="margin:6px 0 4px">
           <button class="btn small" id="pause">Pause the rotation</button>
         </div>

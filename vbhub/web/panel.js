@@ -142,8 +142,12 @@
 
     const r = s.rotation;
     $("rotationLine").textContent = r.playlist.length
-      ? `Now playing the ${r.block} list: ${[...new Set(r.playlist)].map(n => NAMES[n] || n).join(", ")}. A new screen every ${Math.round(r.dwell_seconds / 60 * 10) / 10} minutes.`
+      ? `Now playing the ${r.block} list: ${[...new Set(r.playlist)].map(n => NAMES[n] || n).join(", ")}.`
       : "Nothing is set to rotate right now.";
+    const minutes = (s) => Math.round(s / 60 * 100) / 100;
+    if (document.activeElement !== $("dwell")) $("dwell").value = minutes(r.dwell_seconds);
+    $("resetDwell").hidden = r.dwell_seconds === r.default_dwell_seconds;
+    $("resetDwell").textContent = `Back to default (${minutes(r.default_dwell_seconds)} min)`;
     $("pause").textContent = r.paused ? "Resume the rotation" : "Pause the rotation";
     $("pause").onclick = async () => { await post(r.paused ? "/rotation/resume" : "/rotation/pause"); refresh(); };
 
@@ -246,6 +250,24 @@
       refresh();
     } catch (e) { $("composeNote").textContent = "Couldn't send: " + e.message; $("composeNote").classList.add("warn"); $("send").disabled = false; }
   });
+
+  // ---- how often the rotation changes ----
+  async function setDwell(minutes) {
+    const note = $("dwellNote");
+    try {
+      const r = await post("/rotation/dwell", {minutes});
+      note.classList.remove("warn");
+      note.textContent = `Saved. A new screen every ${Math.round(r.dwell_seconds / 60 * 100) / 100} minutes, starting now.`;
+      $("dwell").blur(); refresh();
+    } catch (e) { note.textContent = "Couldn't change it: " + e.message; note.classList.add("warn"); }
+  }
+  $("setDwell").addEventListener("click", () => {
+    const m = Number($("dwell").value);
+    if (!m || m <= 0) { $("dwellNote").textContent = "Enter a number of minutes, like 2.5."; $("dwellNote").classList.add("warn"); return; }
+    setDwell(m);
+  });
+  $("dwell").addEventListener("keydown", (e) => { if (e.key === "Enter") $("setDwell").click(); });
+  $("resetDwell").addEventListener("click", () => setDwell(null));
 
   // ---- other controls ----
   $("skip").addEventListener("click", async () => { await post("/rotation/next"); setTimeout(refresh, 600); });
