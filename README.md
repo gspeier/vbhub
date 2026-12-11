@@ -51,8 +51,8 @@ message comes out black. The panel and posting page draw the board in its real c
 ## Control panel
 The hub serves a control panel at `/`. It shows the board live, lets anyone write a message
 and see it on the board as a draft before sending, shows what's coming up, turns sources
-on and off, puts any source up on demand ("Show now"), pauses the rotation, and controls
-quiet hours. It flags anything that's broken. With `VBHUB_TOKEN` set, each phone asks for
+on and off, puts any source up on demand ("Show now"), sets how often the screen changes, pauses
+the rotation, and controls quiet hours. It flags anything that's broken. With `VBHUB_TOKEN` set, each phone asks for
 the token once.
 
 ## Family posting from anywhere
@@ -112,8 +112,10 @@ Pause someone with `"paused": true`. Edits apply without a restart.
 - Identical screens are never rewritten; failed writes retry.
 
 ## Rotation
-Everyday content rotates on a **time-of-day playlist**, one screen every `dwell_seconds`
-(default 150). A source with nothing to show (no cook going, no trip coming up) is skipped.
+Everyday content rotates on a **time-of-day playlist**, a new screen every 2½ minutes. Change that
+in the control panel under **What rotates** ("New screen every … minutes"), or with
+`vb rotation every 5`; it takes effect right away and survives restarts (`vb rotation every default`
+goes back). A source with nothing to show (no cook going, no trip coming up) is skipped.
 Defaults:
 
 <!-- rotation table: made by python -m vbhub.docs -->
@@ -493,6 +495,7 @@ vb status · vb queue · vb history -n 20 · vb release · vb clear · vb blank
 vb show nfl                              # put a source up now
 vb plugins [--enable X | --disable X]
 vb rotation [pause|resume|next]
+vb rotation every 5                      # a new screen every 5 minutes ("default" to undo)
 vb quiet [on|off|auto]
 vb event health person=Mom move=420 exercise=30 workout_type=Yoga workout_minutes=30
 ```
@@ -528,7 +531,7 @@ Health numbers; step by step in **[docs/health.md](docs/health.md)**.
 | DELETE | `/queue` · `/queue/{id}` | clear / cancel |
 | POST | `/release` · `/blank` | end hold · blank the board |
 | GET/POST | `/plugins` · `/plugins/{n}/enable\|disable\|show` | sources |
-| GET/POST | `/rotation` · `/rotation/pause\|resume\|next` | rotation |
+| GET/POST | `/rotation` · `/rotation/pause\|resume\|next` · `/rotation/dwell` `{minutes}` | rotation |
 | GET/POST | `/quiet` `{mode: auto\|quiet\|awake}` | quiet hours |
 | GET | `/health` (no auth) · `/health/detail` | monitoring |
 | GET/POST/DELETE | `/family/me` · `/family/preview` · `/family/post` · `/family/post/{id}` | family posting (any signed-in member) |
