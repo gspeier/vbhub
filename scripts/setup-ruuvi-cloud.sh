@@ -53,11 +53,13 @@ s = httpx.get(f"{CLOUD}/sensors-dense", params={"measurements": "true", "sharedT
               headers={"Authorization": f"Bearer {token}"}, timeout=20)
 s.raise_for_status()
 sensors = (s.json().get("data") or {}).get("sensors") or []
+F = not re.search(r"^VBHUB_WEATHER_UNITS=celsius\s*$", text, re.M)     # the board's units (Fahrenheit unless set)
 print(f"\nSigned in. Ruuvi Cloud has {len(sensors)} sensor(s) for you:\n")
 for x in sensors:
     m = max(x.get("measurements") or [], key=lambda m: float(m.get("timestamp") or 0), default=None)
     d = decode(m.get("data", "")) if m else None
-    now = f"{d['t'] + float(x.get('offsetTemperature') or 0):.1f}°C" if d else "no recent reading"
+    c = d["t"] + float(x.get("offsetTemperature") or 0) if d else None
+    now = (f"{c * 9 / 5 + 32:.1f}°F" if F else f"{c:.1f}°C") if d else "no recent reading"
     age = f", {int((time.time() - float(m['timestamp'])) // 60)} min ago" if d else ""
     print(f"  {short_id(x.get('sensor', ''))}  {str(x.get('name') or '(no name)'):24} {now}{age}")
 print("\nThe board uses the names above unless you set VBHUB_RUUVI_SENSORS (e.g. INSIDE=9C2C).")
