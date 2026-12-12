@@ -21,9 +21,17 @@ from vbhub.plugins.ruuvi import CLOUD, decode, short_id
 r = httpx.post(f"{CLOUD}/register", json={"email": os.environ["RUUVI_EMAIL"]}, timeout=20)
 if r.status_code != 200 or r.json().get("result") != "success":
     sys.exit(f"Ruuvi Cloud didn't accept that email ({r.status_code}).")
-code = input("Ruuvi just emailed you a short code. Enter it: ").strip().upper()
-v = httpx.get(f"{CLOUD}/verify", params={"token": code}, timeout=20)
-token = (v.json().get("data") or {}).get("accessToken") if v.status_code == 200 else None
+# This program arrives on stdin, so ask for the code on the terminal itself.
+token = None
+with open("/dev/tty") as tty:
+    for attempt in range(3):
+        print("Ruuvi just emailed you a short code. Enter it: " if attempt == 0 else "That didn't work. Try again: ",
+              end="", flush=True)
+        code = tty.readline().strip().upper()
+        v = httpx.get(f"{CLOUD}/verify", params={"token": code}, timeout=20)
+        token = (v.json().get("data") or {}).get("accessToken") if v.status_code == 200 else None
+        if token:
+            break
 if not token:
     sys.exit("That code didn't work. Run this again for a new one.")
 
