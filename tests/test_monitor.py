@@ -74,3 +74,49 @@ def test_monitor_flags_missing_system_settings(tmp_path):
     assert "backup" in check({"ok": True, "last_ok_at": now, "system_at": None}).problems
     assert "backup" in check({"ok": True, "last_ok_at": now, "system_at": now - 5 * 86400}).problems
     assert check({"ok": True, "last_ok_at": now, "system_at": now - 3600}).problems == []
+
+
+def test_a_service_outage_is_one_line_and_still_counts(caplog):
+    """FireBoard answering 503 is their outage: a one-line warning, not a traceback, and the panel
+    still turns red (and the phone gets told) if it keeps happening."""
+    import asyncio
+    import logging
+
+    import httpx
+
+    from vbhub.monitor import Health
+    from vbhub.plugins.base import Plugin, run_watch, temporary
+
+    req = httpx.Request("GET", "https://fireboard.io/api/v1/devices.json")
+    down = httpx.HTTPStatusError("503", request=req, response=httpx.Response(503, request=req))
+    assert temporary(down) == "fireboard.io answered 503 Service Unavailable"
+    assert "fireboard.io" in temporary(httpx.ConnectError("no route", request=req))
+    assert temporary(httpx.ConnectError("no route")) == "the service didn't answer (ConnectError)"
+    bad = httpx.HTTPStatusError("401", request=req, response=httpx.Response(401, request=req))
+    assert temporary(bad) is None and temporary(KeyError("x")) is None          # real problems keep the traceback
+
+    class Flaky(Plugin):
+        name = "smoker"
+
+        def __init__(self):
+            self.calls = 0
+
+        async def watch(self):
+            self.calls += 1
+            if self.calls == 3:
+                raise asyncio.CancelledError
+            raise down
+
+        def next_sleep(self):
+            return 0
+
+    health = Health(fail_threshold=2)
+    with caplog.at_level(logging.WARNING, logger="vbhub.plugins"):
+        try:
+            asyncio.run(run_watch(Flaky(), None, health))
+        except asyncio.CancelledError:
+            pass
+    lines = [r for r in caplog.records if r.name == "vbhub.plugins"]
+    assert len(lines) == 2 and all(r.levelno == logging.WARNING and r.exc_info is None for r in lines)
+    assert "smoker: fireboard.io answered 503" in lines[0].getMessage()
+    assert "smoker" in health.problems

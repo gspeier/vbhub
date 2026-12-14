@@ -178,6 +178,19 @@ def to_message(out, name: str, priority: int = PRIORITIES["low"], ttl: float | N
     return msg
 
 
+def temporary(e: Exception) -> str | None:
+    """A short reason if `e` is a service being down or the network dropping, not a bug; else None."""
+    if isinstance(e, httpx.HTTPStatusError) and (e.response.status_code >= 500 or e.response.status_code == 429):
+        return f"{e.request.url.host} answered {e.response.status_code} {e.response.reason_phrase}".rstrip()
+    if isinstance(e, (httpx.TransportError, asyncio.TimeoutError)):
+        try:
+            host = e.request.url.host          # httpx raises RuntimeError when there's no request
+        except (AttributeError, RuntimeError):
+            host = "the service"
+        return f"{host} didn't answer ({type(e).__name__})"
+    return None
+
+
 async def run_watch(plugin: Plugin, scheduler: Scheduler, health=None) -> None:
     log.info("plugin %s watching (every %ss to start)", plugin.name, plugin.next_sleep())
     while True:
@@ -193,7 +206,10 @@ async def run_watch(plugin: Plugin, scheduler: Scheduler, health=None) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
-            log.exception("plugin %s watch failed", plugin.name)
+            if temporary(e):      # their outage or a network blip: one line; it tries again next poll
+                log.warning("plugin %s: %s; trying again in %ss", plugin.name, temporary(e), round(plugin.next_sleep()))
+            else:
+                log.exception("plugin %s watch failed", plugin.name)
             if health:
                 health.fail(plugin.name, f"{type(e).__name__}: {e}")
         await asyncio.sleep(plugin.next_sleep())
