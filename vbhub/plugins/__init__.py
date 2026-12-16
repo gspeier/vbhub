@@ -4,6 +4,7 @@ from .air import AirPlugin
 from .art import ArtPlugin
 from .aurora import AuroraPlugin
 from .birthdays import BirthdaysPlugin, NextMonthBirthdaysPlugin
+from .business import BusinessPlugin
 from .calendar import CalendarPlugin, CountdownPlugin
 from .dadjoke import DadJokePlugin
 from .facts import FactsPlugin
@@ -49,7 +50,7 @@ REGISTRY: dict[str, type[Plugin]] = {
                         NewsPlugin, SkywatchPlugin, MetroNorthPlugin, TeamsPlugin, PlayoffsPlugin, AirPlugin,
                         LakePlugin, SnowfallPlugin, QuakesPlugin, GasPlugin, ReleasesPlugin, ToursPlugin,
                         MoviesPlugin, DadJokePlugin, PlanesPlugin, HomeAssistantPlugin, GoodNewsPlugin,
-                        SciencePlugin, FlightsPlugin, RuuviPlugin)
+                        SciencePlugin, FlightsPlugin, BusinessPlugin, RuuviPlugin)
 }
 
 __all__ = ["Plugin", "REGISTRY", "run_watch", "to_grid", "to_message"]
