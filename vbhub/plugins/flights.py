@@ -1,4 +1,4 @@
-"""Delta One fares 2 to 8 weeks out, from Google Flights via SerpApi: Asia, Europe and the islands
+"""Delta One fares 1 to 9 months out, from Google Flights via SerpApi: Asia, Europe and the islands
 from Minneapolis by default, only itineraries whose long flights are real Delta One (lie-flat).
 
   {red} DELTA ONE: EUROPE           {red} BEST DELTA ONE DEAL
@@ -8,9 +8,10 @@ from Minneapolis by default, only itineraries whose long flights are real Delta 
   LONDON    DEC 22 $4210               TYPICAL PRICE
   LISBON    DEC 20 $4390
 
-How it works, per city: a calendar search finds the cheapest Delta business-class round trip
-leaving 14 to 56 days out; then a flight search for those dates checks the actual flights and
-keeps the cheapest itinerary where every flight longer than three hours is Delta One: operated by
+How it works, per city: a calendar search finds the cheapest Delta business-class round trips
+leaving 30 to 270 days out (when Delta One sales are; close-in business fares are the highest);
+then flight searches for the three cheapest dates, at least a week apart, check the actual flights
+and keep the cheapest itinerary where every flight longer than three hours is Delta One: operated by
 Delta with a lie-flat seat (or on a Delta widebody, where the front cabin is Delta One). Google's
 "business" also includes Delta's domestic First recliners, which most Hawaii flights have; those
 are left out. Cities with no Delta One itinerary in that window don't appear.
@@ -19,8 +20,11 @@ On the board: a page for each region (Asia, Europe, the islands), each its five 
 then the best deal of all, back to back. A region with nothing that qualifies is left out. Delta
 doesn't fly to Fiji or Tahiti, so the islands are Hawaii.
 
-Two searches per city per check. The hub works out how often it can check without going over
-your SerpApi plan (250 searches a month free): thirteen cities is every four days.
+Checking several dates matters: Google's calendar price is the cheapest business fare on any Delta
+ticket, partner flights included, so the cheapest calendar date isn't always the cheapest Delta One
+date. Four searches per city per check (one calendar, three dates; VBHUB_FLIGHTS_DATES_CHECKED). The
+hub works out how often it can check without going over your SerpApi plan (250 searches a month
+free): thirteen cities is every seven days.
 """
 from __future__ import annotations
 
@@ -63,18 +67,32 @@ def day_label(iso: str) -> str:
     return month_day(dt.date.fromisoformat(iso))
 
 
-def cheapest(prices: list[dict], first: dt.date, last: dt.date) -> dict | None:
-    """The lowest-priced round trip whose outbound date falls in [first, last]."""
-    best = None
+def cheapest_dates(prices: list[dict], first: dt.date, last: dt.date, n: int = 3, apart: int = 7) -> list[dict]:
+    """The n lowest-priced round trips leaving in [first, last], at least `apart` days from each other
+    (neighbouring days usually share one fare, so checking them would waste searches), cheapest first."""
+    found = []
     for p in prices:
         try:
             out = dt.date.fromisoformat(str(p["outbound_date"]))
             price = float(p["price"])
         except (KeyError, TypeError, ValueError):
             continue
-        if first <= out <= last and (best is None or price < best["price"]):
-            best = {"outbound": out.isoformat(), "return": p.get("return_date"), "price": price}
-    return best
+        if first <= out <= last and p.get("return_date"):
+            found.append({"outbound": out.isoformat(), "return": p["return_date"], "price": price})
+    picked: list[dict] = []
+    for f in sorted(found, key=lambda f: (f["price"], f["outbound"])):
+        day = dt.date.fromisoformat(f["outbound"])
+        if all(abs((day - dt.date.fromisoformat(x["outbound"])).days) >= apart for x in picked):
+            picked.append(f)
+            if len(picked) == n:
+                break
+    return picked
+
+
+def cheapest(prices: list[dict], first: dt.date, last: dt.date) -> dict | None:
+    """The lowest-priced round trip whose outbound date falls in [first, last]."""
+    best = cheapest_dates(prices, first, last, n=1)
+    return best[0] if best else None
 
 
 def delta_one(leg: dict) -> bool:
@@ -127,7 +145,7 @@ def detail_grid(label: str, r: dict):
 class FlightsPlugin(Plugin):
     name = "flights"
     title = "Delta One deals"
-    about = "Delta One fares 2-8 weeks out (Google Flights via SerpApi; free key at serpapi.com)"
+    about = "Delta One fares 1-9 months out (Google Flights via SerpApi; free key at serpapi.com)"
     options = [
         Opt("serpapi_key", None, "", kind="secret"),
         Opt("serpapi_monthly", 250, "Your plan's searches per month; checks are spaced to stay under it", low=30),
@@ -137,7 +155,10 @@ class FlightsPlugin(Plugin):
         Opt("flights_delta_one", "long", "long: every flight over 3 hours must be Delta One; all: every flight "
             "(mostly nonstops)", choices=("long", "all")),
         Opt("flights_nights", 7, "Nights per trip", low=1, high=30),
-        Opt("flights_days", (14, 56), "How far out the departure can be, in days", kind="range"),
+        Opt("flights_days", (30, 270), "How far out the departure can be, in days (Delta One sales are "
+            "for travel months ahead; close-in fares are the highest)", kind="range"),
+        Opt("flights_dates_checked", 3, "How many of the cheapest dates to check for Delta One per city "
+            "(each is a search; more finds cheaper fares but checks less often)", low=1, high=6),
         Opt("flights_alert_under", 0.0, "Interrupt once when a city drops below this round-trip price (0 = off)",
             low=0),
     ]
@@ -153,9 +174,11 @@ class FlightsPlugin(Plugin):
         self.label = "DELTA ONE"
         self.nights = self.get("flights_nights")
         self.days = self.get("flights_days")
+        self.dates_checked = self.get("flights_dates_checked")
         self.alert_under = self.get("flights_alert_under")
         monthly = self.get("serpapi_monthly") - 10                 # keep a little in reserve
-        self.every = max(1, math.ceil(2 * len(self.places) * 30 / monthly))   # days between checks
+        per_check = (1 + self.dates_checked) * len(self.places)     # a calendar, then each date, per city
+        self.every = max(1, math.ceil(per_check * 30 / monthly))   # days between checks
 
     def _base(self) -> dict:
         # Delta, business class (Delta One, plus domestic First, which the Delta One check removes)
@@ -163,22 +186,28 @@ class FlightsPlugin(Plugin):
                 "include_airlines": "DL", "currency": "USD", "hl": "en", "gl": "us"}
 
     async def city(self, code: str, name: str, region: str, first: dt.date, last: dt.date) -> dict | None:
-        """Cheapest dates from the calendar, then the cheapest Delta One itinerary on those dates."""
+        """The cheapest dates from the calendar, then the cheapest Delta One itinerary across those dates."""
         data = await self.fetch_json(API, {**self._base(), "engine": "google_flights_calendar",
                                            "arrival_id": code, "type": 1, "round_trip_days": self.nights,
                                            "date_range_start": first.isoformat(),
                                            "date_range_end": last.isoformat()}, ttl=3600)
-        best = cheapest(data.get("prices") or [], first, last)
-        if not best or not best.get("return"):
+        prices = data.get("prices") or []
+        dates = cheapest_dates(prices, first, last, self.dates_checked)
+        covered = max((str(p.get("outbound_date")) for p in prices), default="")
+        if covered and covered < (last - dt.timedelta(days=30)).isoformat():
+            log.info("flights: %s calendar only reached %s", code, covered)      # Google stopped short
+        best = None
+        for d in dates:
+            data = await self.fetch_json(API, {**self._base(), "engine": "google_flights", "arrival_id": code,
+                                               "type": 1, "sort_by": 2, "outbound_date": d["outbound"],
+                                               "return_date": d["return"]}, ttl=3600)
+            it = itinerary(data, self.rule)
+            if it and (best is None or it["price"] < best["detail"]["price"]):
+                best = {**d, "detail": it}
+        if not best:
             return None
-        data = await self.fetch_json(API, {**self._base(), "engine": "google_flights", "arrival_id": code,
-                                           "type": 1, "sort_by": 2, "outbound_date": best["outbound"],
-                                           "return_date": best["return"]}, ttl=3600)
-        it = itinerary(data, self.rule)
-        if not it:
-            return None
-        return {"code": code, "name": name, "region": region, "origin": self.origin, **best, "price": it["price"],
-                "detail": it}
+        return {"code": code, "name": name, "region": region, "origin": self.origin, **best,
+                "price": best["detail"]["price"]}
 
     async def refresh(self) -> list[dict]:
         today = self.today()
@@ -193,16 +222,20 @@ class FlightsPlugin(Plugin):
             if r:
                 rows.append(r)
         rows.sort(key=lambda r: r["price"])
-        self.kv_set("checked", {"day": today.isoformat(), "rows": rows, "cities": self._cities()})
+        self.kv_set("checked", {"day": today.isoformat(), "rows": rows, "cities": self._cities(), "how": self._how()})
         return rows
 
     def _cities(self) -> list[str]:
         return sorted(code for code, _, _ in self.places)
 
+    def _how(self) -> str:
+        """The search settings; changing any of them makes the next check run right away."""
+        return f"{self.origin}|{self.days[0]}-{self.days[1]}|{self.dates_checked}|{self.nights}|{self.rule}"
+
     def due(self) -> bool:
         checked = self.kv("checked") or {}
         last = checked.get("day")
-        same = checked.get("cities") == self._cities()               # a new city list checks right away
+        same = checked.get("cities") == self._cities() and checked.get("how") == self._how()   # changed: check now
         if last and same and (self.today() - dt.date.fromisoformat(last)).days < self.every:
             return False
         return self.now().hour >= 6                                   # check in the morning, not overnight

@@ -62,11 +62,11 @@ class FakeFlights(FlightsPlugin):
         code = params["arrival_id"]
         if params["engine"] == "google_flights":
             return SEARCH[code]
-        return {"AMS": cal([("2026-12-10", 900), ("2026-12-18", 3300)]),        # Dec 10 is too soon
-                "OGG": cal([("2026-12-19", 1900)]),
-                "HND": cal([("2026-12-21", 5200)]),
-                "HNL": cal([("2026-12-20", 1800)]),
-                "LHR": cal([("2027-02-05", 2500)])}[code]                     # too far out
+        return {"AMS": cal([("2026-12-18", 900), ("2027-02-18", 3300)]),        # Dec 18 is too soon
+                "OGG": cal([("2027-02-19", 1900)]),
+                "HND": cal([("2027-02-21", 5200)]),
+                "HNL": cal([("2027-02-20", 1800)]),
+                "LHR": cal([("2027-09-15", 2500)])}[code]                     # too far out
 
 
 def at_nine(monkeypatch):
@@ -102,28 +102,28 @@ def test_check_keeps_only_delta_one(monkeypatch):
     assert asyncio.run(p.watch()) is None
     first = [c for c in p.calls if c["engine"] == "google_flights_calendar"][0]
     assert first["travel_class"] == 3 and first["include_airlines"] == "DL"
-    assert first["date_range_start"] == "2026-12-17" and first["date_range_end"] == "2027-01-28"
+    assert first["date_range_start"] == "2027-01-02" and first["date_range_end"] == "2027-08-30"
     rows = p.kv("checked")["rows"]
     assert [(r["name"], r["price"]) for r in rows] == [("MAUI", 2890), ("AMSTERDAM", 3300)]   # Honolulu: First only
     shown = asyncio.run(p.build())
     assert len(shown) == 3                                         # Europe, the islands, then the best deal
     europe, islands, detail = to_ascii(shown[0]), to_ascii(shown[1]), grid_to_text(shown[2])
     assert "DELTA ONE: EUROPE" in europe and "AMSTERDAM" in europe and "MAUI" not in europe
-    assert "DELTA ONE: ISLANDS" in islands and "DEC 19" in islands and "$2890" in islands
+    assert "DELTA ONE: ISLANDS" in islands and "FEB 19" in islands and "$2890" in islands
     assert "HONOLULU" not in islands                                # Honolulu: First only
     assert "BEST DELTA ONE DEAL" in detail and "MSP-OGG" in detail
     assert "NONSTOP" not in detail and "MAUI" not in detail                 # the route says it all
-    assert "DEC 19 - DEC 26" in detail and "$2,890 ROUND TRIP" in detail
+    assert "FEB 19 - FEB 26" in detail and "$2,890 ROUND TRIP" in detail
 
 
 def test_checks_spread_out_to_fit_the_plan(monkeypatch):
     nine = ",".join(f"X{i}:CITY{i}" for i in range(9))
-    assert FakeFlights(monkeypatch, nine, islands="").every == 3   # 18 searches a check, 240 a month
+    assert FakeFlights(monkeypatch, nine, islands="").every == 5   # 36 searches a check, 240 a month
     assert FakeFlights(monkeypatch, "AMS:A", islands="OGG:M").every == 1
     from vbhub.plugins.flights import FlightsPlugin as Real
     monkeypatch.delenv("VBHUB_FLIGHTS_EUROPE"), monkeypatch.delenv("VBHUB_FLIGHTS_ISLANDS")
     monkeypatch.delenv("VBHUB_FLIGHTS_ASIA")
-    assert len(Real(Settings(), None).places) == 13 and Real(Settings(), None).every == 4   # the defaults
+    assert len(Real(Settings(), None).places) == 13 and Real(Settings(), None).every == 7   # the defaults
     p = FakeFlights(monkeypatch)
     at_nine(monkeypatch)
     asyncio.run(p.watch())
@@ -204,3 +204,45 @@ def test_rotation_plays_every_page_then_the_deal_back_to_back(monkeypatch):
     assert "DELTA ONE: ASIA" in shown[0] and "DELTA ONE: EUROPE" in shown[1] and "DELTA ONE: ISLANDS" in shown[2]
     assert "BEST DELTA ONE DEAL" in shown[3] and "MSP-X0" in shown[3]
     assert "DELTA ONE: ASIA" in shown[4]                            # then the set starts over next turn
+
+
+def test_cheapest_dates_are_a_week_apart():
+    from vbhub.plugins.flights import cheapest_dates
+    prices = cal([("2027-03-01", 3000), ("2027-03-02", 3000), ("2027-03-03", 3100), ("2027-03-12", 3200),
+                  ("2027-04-20", 3150), ("2027-05-01", 2900), ("2027-12-01", 100)])["prices"]
+    got = cheapest_dates(prices, dt.date(2027, 1, 2), dt.date(2027, 8, 30))
+    assert [d["outbound"] for d in got] == ["2027-05-01", "2027-03-01", "2027-04-20"]   # Mar 2/3 share Mar 1's week
+    assert cheapest_dates(prices, dt.date(2027, 1, 2), dt.date(2027, 8, 30), n=1)[0]["price"] == 2900
+
+
+def test_the_cheapest_delta_one_can_be_on_a_later_date(monkeypatch):
+    """Google's cheapest calendar date was a partner flight; a week later Delta One was cheaper."""
+    p = FakeFlights(monkeypatch, europe="CDG:PARIS", islands="")
+    searches = {"2027-03-01": {"best_flights": [{"price": 2100, "flights": [leg("MSP", "CDG", 480, airline="Air France")]},
+                                                {"price": 6100, "flights": [leg("MSP", "CDG", 480)]}]},
+                "2027-03-15": {"best_flights": [{"price": 3400, "flights": [leg("MSP", "CDG", 480)]}]},
+                "2027-04-02": {"best_flights": [{"price": 3900, "flights": [leg("MSP", "CDG", 480)]}]}}
+
+    async def fake(url, params=None, ttl=0, headers=None):
+        p.calls.append(params)
+        if params["engine"] == "google_flights":
+            return searches[params["outbound_date"]]
+        return cal([("2027-03-01", 2100), ("2027-03-02", 2100), ("2027-03-15", 2500), ("2027-04-02", 2600)])
+    p.fetch_json = fake
+    r = asyncio.run(p.city("CDG", "PARIS", "EUROPE", dt.date(2027, 1, 2), dt.date(2027, 8, 30)))
+    assert r["price"] == 3400 and r["outbound"] == "2027-03-15" and r["return"] == "2027-03-22"
+    assert len(p.calls) == 4                                        # the calendar, then three dates
+
+
+def test_new_search_settings_check_right_away(monkeypatch):
+    p = FakeFlights(monkeypatch)
+    at_nine(monkeypatch)
+    asyncio.run(p.watch())
+    n = len(p.calls)
+    asyncio.run(p.watch())
+    assert len(p.calls) == n                                        # just checked
+    old = p.kv("checked")
+    old.pop("how")                                                  # a check saved by the 2-to-8-week version
+    p.kv_set("checked", old)
+    asyncio.run(p.watch())
+    assert len(p.calls) > n
