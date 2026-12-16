@@ -177,6 +177,9 @@ class FlightsPlugin(Plugin):
         self.dates_checked = self.get("flights_dates_checked")
         self.alert_under = self.get("flights_alert_under")
         monthly = self.get("serpapi_monthly") - 10                 # keep a little in reserve
+        if "business" in (self.settings.plugins or []):            # the business-class screen's share
+            monthly -= self.get("business_searches")
+        monthly = max(monthly, 10)
         per_check = (1 + self.dates_checked) * len(self.places)     # a calendar, then each date, per city
         self.every = max(1, math.ceil(per_check * 30 / monthly))   # days between checks
 
