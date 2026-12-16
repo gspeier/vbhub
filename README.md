@@ -122,10 +122,10 @@ Defaults:
 | Block | Sources (in order; a source listed twice comes round twice) |
 |---|---|
 | Weekend morning 07:00-10:00 (sat, sun) | Morning summary, Birthdays & holidays, Weather, Weather alerts, Sun & moon, Quote of the day, Eagles, Morning summary, Today's calendar, Italian word of the day, On this day, Activity rings, Trip, Fun facts, Art, Birthdays this month, 5-day forecast, BBC News, Dad joke, Good news, Air quality, Snow season, Home, Sensors |
-| Weekend 10:00-22:00 (sat, sun) | Eagles, Birthdays & holidays, Weather, Weather alerts, Yankees, Smoker, Trivia, Fun facts, On this day, Activity rings, Today's calendar, Art, Countdowns, Quote of the day, Italian word of the day, Trip, Weather, Trivia, Northern lights, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Dad joke, New music, Tour dates, Movies, Overhead now, Lake temperature, Science, Good news, Teams, Home, Sensors, Earthquakes |
+| Weekend 10:00-22:00 (sat, sun) | Eagles, Birthdays & holidays, Weather, Weather alerts, Yankees, Smoker, Trivia, Fun facts, On this day, Activity rings, Today's calendar, Art, Countdowns, Quote of the day, Italian word of the day, Trip, Weather, Trivia, Northern lights, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, Business class deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Dad joke, New music, Tour dates, Movies, Overhead now, Lake temperature, Science, Good news, Teams, Home, Sensors, Earthquakes |
 | Morning 06:00-09:00 | Morning summary, Birthdays & holidays, Quote of the day, Today's calendar, Weather, Weather alerts, Morning summary, Italian word of the day, Trip, Countdowns, Eagles, Markets, Sun & moon, Birthdays this month, 5-day forecast, BBC News, Air quality, Snow season, Gas prices, Good news, Dad joke, Home, Sensors |
-| Day 09:00-17:00 | Weather, Weather alerts, Birthdays & holidays, BBC News, Fun facts, Trivia, On this day, Markets, Trip, Art, Quote of the day, Activity rings, Italian word of the day, Countdowns, Yankees, Trivia, Fun facts, On this day, Eagles, Sun & moon, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Air quality, Lake temperature, Snow season, Earthquakes, Gas prices, New music, Tour dates, Overhead now, Good news, Science, Playoffs, Sensors |
-| Evening 17:00-22:00 | Eagles, Birthdays & holidays, Northern lights, Yankees, Smoker, Weather, Weather alerts, Trivia, Activity rings, Today's calendar, Fun facts, Art, On this day, Countdowns, Trip, Trivia, Sun & moon, Activity rings, Northern lights, Birthdays this month, 5-day forecast, Delta One deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Teams, Air quality, Earthquakes, New music, Movies, Dad joke, Overhead now, Home, Sensors, Good news, Science |
+| Day 09:00-17:00 | Weather, Weather alerts, Birthdays & holidays, BBC News, Fun facts, Trivia, On this day, Markets, Trip, Art, Quote of the day, Activity rings, Italian word of the day, Countdowns, Yankees, Trivia, Fun facts, On this day, Eagles, Sun & moon, Birthdays this month, Birthdays next month, 5-day forecast, Delta One deals, Business class deals, BBC News, Coming up in the sky, Metro-North, Teams, Air quality, Lake temperature, Snow season, Earthquakes, Gas prices, New music, Tour dates, Overhead now, Good news, Science, Playoffs, Sensors |
+| Evening 17:00-22:00 | Eagles, Birthdays & holidays, Northern lights, Yankees, Smoker, Weather, Weather alerts, Trivia, Activity rings, Today's calendar, Fun facts, Art, On this day, Countdowns, Trip, Trivia, Sun & moon, Activity rings, Northern lights, Birthdays this month, 5-day forecast, Delta One deals, Business class deals, BBC News, Coming up in the sky, Metro-North, Teams, Playoffs, Teams, Air quality, Earthquakes, New music, Movies, Dad joke, Overhead now, Home, Sensors, Good news, Science |
 | Any other time | Weather, Birthdays & holidays, Fun facts, Quote of the day, On this day, Countdowns, Today's calendar, Italian word of the day, Art, Birthdays this month, Birthdays next month, 5-day forecast, BBC News, Coming up in the sky, Teams, Playoffs, Air quality, Lake temperature, Earthquakes, New music, Tour dates, Movies, Dad joke, Good news, Science |
 <!-- end of rotation table -->
 
@@ -453,6 +453,23 @@ its route, dates and price level, back to back. Checks are spaced to stay inside
 (every seven days for the thirteen cities on the free plan; `VBHUB_FLIGHTS_DATES_CHECKED=1` checks
 every four days but finds fewer deals).
 `VBHUB_FLIGHTS_DELTA_ONE=all` keeps only itineraries that are Delta One end to end, mostly nonstops.
+
+**business** — the four cheapest business-class round trips from home to anywhere long-haul, on any
+airline, from Google Travel Explore (the same SerpApi key). One screen: city, airline code, departure
+date and round-trip price for a one-week stay in the next six months. It searches Europe, Asia and
+South America (`VBHUB_BUSINESS_REGIONS`; add africa or oceania), one search each, and skips the US,
+Canada, Mexico, Central America and the Caribbean. It takes 30 searches a month from your SerpApi plan
+(`VBHUB_BUSINESS_SEARCHES`), checking every three days, and the Delta One deals get the rest (every
+eight days instead of seven on the free plan).
+
+```
+█ BUSINESS FROM MSP
+LISBON  TP MAR 3 $2140
+DUBLIN  EI FEB 9 $2310
+BOGOTA  AV APR 2 $2480
+TOKYO   NH MAY 6 $3950
+ANY AIRLINE   7 NIGHTS
+```
 
 ## Monitoring
 The hub checks the board every 5 minutes and tracks every source. After 3 failures in a row
